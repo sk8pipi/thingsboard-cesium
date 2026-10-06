@@ -319,6 +319,9 @@ public class MapTemplateRuntimeService {
             }
         }).ifPresent(profile -> {
             metadata.put("deviceProfileName", Objects.requireNonNullElse(profile.getName(), ""));
+            if (org.thingsboard.server.common.data.device.profile.MonitorDeviceProfile.isMonitor(profile)) {
+                metadata.put("deviceProfileSystemType", "MONITOR");
+            }
             if (profile.getImage() != null && !profile.getImage().isBlank()) {
                 metadata.put("deviceProfileImage", profile.getImage());
             }

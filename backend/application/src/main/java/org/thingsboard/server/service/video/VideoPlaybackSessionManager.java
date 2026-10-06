@@ -41,7 +41,7 @@ public class VideoPlaybackSessionManager {
     private final long sessionTtlMs;
     private final long stopDelayMs;
     private final long snapshotCacheMs;
-    private final Map<UUID, CameraRuntime> runtimes = new ConcurrentHashMap<>();
+    private final Map<String, CameraRuntime> runtimes = new ConcurrentHashMap<>();
 
     public VideoPlaybackSessionManager(
             @Qualifier("taskScheduler") TaskScheduler taskScheduler,
@@ -59,21 +59,38 @@ public class VideoPlaybackSessionManager {
             VideoProvider provider,
             UUID userId,
             VideoPlayRequest request) {
+        return startLease(binding, provider, userId, request, false);
+    }
+
+    public VideoPlaybackInfo startPreview(VideoCameraBinding binding, VideoProvider provider, UUID userId) {
+        return startLease(binding, provider, userId, new VideoPlayRequest("hls", "main"), true);
+    }
+
+    private VideoPlaybackInfo startLease(VideoCameraBinding binding, VideoProvider provider, UUID userId, VideoPlayRequest request, boolean preview) {
         CameraRuntime runtime = runtime(binding);
         synchronized (runtime) {
             runtime.binding = binding;
             runtime.provider = provider;
             removeExpiredSessions(runtime, System.currentTimeMillis());
             cancelScheduledStop(runtime);
+            runtime.stopFailed = false;
             runtime.status = VideoStreamStatus.STARTING;
             runtime.message = null;
             runtime.updatedAt = System.currentTimeMillis();
             try {
-                VideoPlaybackInfo playback = provider.startPlayback(binding, request);
+                VideoPlaybackInfo playback;
+                if (!runtime.sessions.isEmpty() && runtime.lastPlayback != null && runtime.online) {
+                    VideoPlaybackInfo shared = runtime.lastPlayback;
+                    playback = new VideoPlaybackInfo(binding.tbDeviceId().toString(), binding.cameraCode(), binding.provider(), shared.app(), shared.stream(),
+                            shared.online(), shared.hlsUrl(), shared.protocol(), shared.url(), shared.flvUrl(), shared.webRtcUrl(), null,
+                            shared.status(), 0, 0, shared.alternates());
+                } else {
+                    playback = provider.startPlayback(binding, request);
+                }
                 long now = System.currentTimeMillis();
-                long expiresAt = now + sessionTtlMs;
+                long expiresAt = now + (preview ? Math.min(sessionTtlMs, 180_000) : sessionTtlMs);
                 UUID sessionId = UUID.randomUUID();
-                runtime.sessions.put(sessionId, new SessionLease(userId, expiresAt));
+                runtime.sessions.put(sessionId, new SessionLease(userId, expiresAt, binding, preview));
                 runtime.lastPlayback = playback;
                 runtime.online = playback.online();
                 runtime.status = playback.online() ? VideoStreamStatus.READY : VideoStreamStatus.DEGRADED;
@@ -89,6 +106,7 @@ public class VideoPlaybackSessionManager {
                 runtime.online = false;
                 runtime.message = reason(error);
                 runtime.updatedAt = System.currentTimeMillis();
+                if (runtime.sessions.isEmpty()) scheduleStop(runtime);
                 throw error;
             }
         }
@@ -144,22 +162,22 @@ public class VideoPlaybackSessionManager {
                             HttpStatus.FORBIDDEN,
                             "Only tenant administrators may force-stop a camera stream");
                 }
-                runtime.sessions.clear();
+                runtime.sessions.entrySet().removeIf(entry -> belongs(entry.getValue(), binding) && !entry.getValue().preview());
                 cancelScheduledStop(runtime);
-                stopImmediately = true;
+                stopImmediately = runtime.sessions.isEmpty();
             } else if (requestedSessionId != null) {
                 SessionLease session = runtime.sessions.get(requestedSessionId);
                 if (session == null) {
                     throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Video playback session was not found");
                 }
-                if (!session.userId().equals(userId)) {
+                if (!session.userId().equals(userId) || !belongs(session, binding) || session.preview()) {
                     throw new ResponseStatusException(
                             HttpStatus.FORBIDDEN,
                             "The video playback session belongs to another user");
                 }
                 runtime.sessions.remove(requestedSessionId);
             } else {
-                runtime.sessions.entrySet().removeIf(entry -> entry.getValue().userId().equals(userId));
+                runtime.sessions.entrySet().removeIf(entry -> entry.getValue().userId().equals(userId) && belongs(entry.getValue(), binding) && !entry.getValue().preview());
             }
 
             if (!stopImmediately && runtime.sessions.isEmpty()) {
@@ -207,7 +225,7 @@ public class VideoPlaybackSessionManager {
             synchronized (runtime) {
                 int previousSize = runtime.sessions.size();
                 removeExpiredSessions(runtime, now);
-                if (previousSize > 0
+                if ((previousSize > 0 || runtime.stopFailed)
                         && runtime.sessions.isEmpty()
                         && runtime.binding != null
                         && runtime.provider != null) {
@@ -218,7 +236,8 @@ public class VideoPlaybackSessionManager {
     }
 
     private CameraRuntime runtime(VideoCameraBinding binding) {
-        return runtimes.computeIfAbsent(binding.tbDeviceId(), ignored -> new CameraRuntime(binding));
+        return runtimes.computeIfAbsent(binding.provider() + "\u0000" + binding.streamApp() + "\u0000" + binding.streamId(),
+                ignored -> new CameraRuntime(binding));
     }
 
     private void scheduleStop(CameraRuntime runtime) {
@@ -236,47 +255,66 @@ public class VideoPlaybackSessionManager {
     }
 
     private void stopNow(CameraRuntime runtime, boolean propagateFailure) {
-        VideoCameraBinding binding;
-        VideoProvider provider;
         synchronized (runtime) {
             runtime.scheduledStop = null;
             runtime.scheduledStopAt = 0;
-            if (!runtime.sessions.isEmpty()) {
-                return;
-            }
-            binding = runtime.binding;
-            provider = runtime.provider;
-            if (binding == null || provider == null) {
-                runtime.status = VideoStreamStatus.OFFLINE;
-                runtime.online = false;
-                runtime.updatedAt = System.currentTimeMillis();
-                return;
-            }
-            runtime.status = VideoStreamStatus.STOPPING;
-            runtime.updatedAt = System.currentTimeMillis();
-        }
-
-        try {
-            provider.stopPlayback(binding);
-            synchronized (runtime) {
+            if (!runtime.sessions.isEmpty() || runtime.provider == null) return;
+            try {
+                // Keep the source lock through upstream stop: a concurrent start must wait.
+                runtime.provider.stopPlayback(runtime.binding);
                 runtime.status = VideoStreamStatus.OFFLINE;
                 runtime.online = false;
                 runtime.readerCount = 0;
                 runtime.message = null;
                 runtime.lastPlayback = null;
-                runtime.updatedAt = System.currentTimeMillis();
-            }
-        } catch (ResponseStatusException error) {
-            synchronized (runtime) {
+                runtime.snapshot = null;
+                runtime.stopFailed = false;
+            } catch (ResponseStatusException error) {
                 runtime.status = VideoStreamStatus.FAILED;
                 runtime.message = reason(error);
+                runtime.stopFailed = true;
+                if (propagateFailure) throw error;
+                log.warn("Delayed video stream stop failed for device {}", runtime.binding.tbDeviceId());
+            } finally {
                 runtime.updatedAt = System.currentTimeMillis();
             }
-            if (propagateFailure) {
-                throw error;
+        }
+    }
+
+    private static boolean belongs(SessionLease lease, VideoCameraBinding binding) {
+        return lease.binding().tenantId().equals(binding.tenantId()) && lease.binding().tbDeviceId().equals(binding.tbDeviceId());
+    }
+
+    public VideoStopResult releaseSession(UUID tenantId, UUID deviceId, UUID userId, String sessionId, boolean preview) {
+        UUID id = parseSessionId(sessionId);
+        if (id == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "sessionId is required");
+        for (CameraRuntime runtime : runtimes.values()) {
+            synchronized (runtime) {
+                SessionLease lease = runtime.sessions.get(id);
+                if (lease == null) continue;
+                if (!lease.userId().equals(userId) || !lease.binding().tenantId().equals(tenantId)
+                        || !lease.binding().tbDeviceId().equals(deviceId) || lease.preview() != preview) {
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Video session is not owned by this user and device");
+                }
+                runtime.sessions.remove(id);
+                if (runtime.sessions.isEmpty()) scheduleStop(runtime);
+                return new VideoStopResult(deviceId.toString(), lease.binding().cameraCode(), sessionId,
+                        runtime.status, runtime.sessions.size(), nullableTimestamp(runtime.scheduledStopAt));
             }
-            log.warn("Delayed video stream stop failed for device {}: {}",
-                    binding.tbDeviceId(), reason(error));
+        }
+        // Releases are idempotent, including expired and invalidated leases.
+        return new VideoStopResult(deviceId.toString(), null, sessionId, VideoStreamStatus.OFFLINE, 0, null);
+    }
+
+    public void invalidateDevice(UUID tenantId, UUID deviceId) {
+        for (CameraRuntime runtime : runtimes.values()) {
+            synchronized (runtime) {
+                int before = runtime.sessions.size();
+                runtime.sessions.entrySet().removeIf(entry -> !entry.getValue().preview()
+                        && entry.getValue().binding().tenantId().equals(tenantId)
+                        && entry.getValue().binding().tbDeviceId().equals(deviceId));
+                if (before != runtime.sessions.size() && runtime.sessions.isEmpty()) scheduleStop(runtime);
+            }
         }
     }
 
@@ -328,7 +366,7 @@ public class VideoPlaybackSessionManager {
         return reason == null || reason.isBlank() ? "Video provider request failed" : reason;
     }
 
-    private record SessionLease(UUID userId, long expiresAt) {
+    private record SessionLease(UUID userId, long expiresAt, VideoCameraBinding binding, boolean preview) {
     }
 
     private static final class CameraRuntime {
@@ -340,6 +378,7 @@ public class VideoPlaybackSessionManager {
         private VideoSnapshot snapshot;
         private VideoStreamStatus status = VideoStreamStatus.OFFLINE;
         private boolean online;
+        private boolean stopFailed;
         private int readerCount;
         private String message;
         private long updatedAt = System.currentTimeMillis();

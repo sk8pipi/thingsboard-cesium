@@ -130,10 +130,11 @@
       label: t('tb.deviceProfile.form.name'),
       field: 'name',
       component: 'Input',
-      componentProps: {
+      componentProps: () => ({
+        disabled: record.value.profileData?.systemType === 'MONITOR',
         maxlength: 100,
         placeholder: t('tb.deviceProfile.form.namePlaceholder'),
-      },
+      }),
       required: true,
     },
 
@@ -268,6 +269,7 @@
 
       //profileData
       const profileData = {
+        ...record.value.profileData,
         configuration: { type: 'DEFAULT' },
         transportConfiguration: { type: TransportType.DEFAULT },
         provisionConfiguration: { type: ProvisionType.DISABLED, provisionDeviceKey: null },
@@ -281,6 +283,7 @@
       const res = await saveDeviceProfile({
         ...data,
         id: record.value.id,
+        version: (record.value as any).version,
         transportType: profileData.transportConfiguration.type,
         provisionType: profileData.provisionConfiguration.type,
         provisionDeviceKey: profileData.provisionConfiguration.provisionDeviceKey,

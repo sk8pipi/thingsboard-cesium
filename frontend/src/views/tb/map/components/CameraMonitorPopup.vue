@@ -52,7 +52,7 @@
       <div class="camera-monitor-popup__meta">
         <span>类型（设备配置）: {{ profileLabel(profileSource || runtimeInfo) }}</span>
         <span>播放协议: {{ runtimeInfo?.playbackProtocol || runtimeInfo?.streamType || '-' }}</span>
-        <span>直播会话: {{ runtimeInfo?.playbackSessionId ? '已建立' : '未建立' }}</span>
+        <span>直播会话: {{ runtimeInfo?.playbackSessionId && !bindingInvalidation ? '已建立' : '未建立' }}</span>
       </div>
 
       <div class="camera-monitor-popup__grid">
@@ -91,6 +91,9 @@
         :supports-zoom="runtimeInfo?.supportsZoom"
         :supports-preset="runtimeInfo?.supportsPreset"
         :supports-playback="runtimeInfo?.supportsPlayback"
+        :playback-session-id="runtimeInfo?.playbackSessionId"
+        :expected-source="runtimeInfo?.playbackSource"
+        @binding-invalidated="handleBindingInvalidated"
       />
     </div>
   </div>
@@ -124,15 +127,20 @@
   const videoEl = ref<HTMLVideoElement | null>(null);
   const playerLoading = ref(false);
   const playerError = ref('');
+  const bindingInvalidation = ref('');
 
   let hls: Hls | null = null;
   let activeVideoSession: CameraVideoSession | null = null;
 
-  const playUrl = computed(() => normalizeHlsUrl(props.runtimeInfo?.hlsUrl || props.runtimeInfo?.streamUrl || ''));
+  const playUrl = computed(() =>
+    bindingInvalidation.value ? '' : normalizeHlsUrl(props.runtimeInfo?.hlsUrl || props.runtimeInfo?.streamUrl || ''),
+  );
   const monitorPageUrl = computed(() => '');
   const preferMonitorPage = computed(() => Boolean(monitorPageUrl.value));
   const loadingState = computed(() => Boolean(props.loading) || playerLoading.value);
-  const displayMessage = computed(() => props.error || playerError.value);
+  const displayMessage = computed(
+    () => bindingInvalidation.value || props.runtimeInfo?.playbackError || props.error || playerError.value,
+  );
   const onlineLabel = computed(() => (props.runtimeInfo?.online ? '设备在线' : '设备离线'));
   const streamLabel = computed(() => (props.runtimeInfo?.streamOnline ? '视频流正常' : '视频流离线'));
   const onlineTagClass = computed(() =>
@@ -238,6 +246,13 @@
     }
   }
 
+  function handleBindingInvalidated(deviceId: string, message: string) {
+    if (!props.visible || deviceId !== props.runtimeInfo?.entityId) return;
+    bindingInvalidation.value = message;
+    destroyPlayer();
+    releaseActiveVideoSession();
+  }
+
   async function initPlayer() {
     destroyPlayer();
 
@@ -245,6 +260,7 @@
 
     const runtimeInfo = props.runtimeInfo;
     if (!runtimeInfo) return;
+    if (bindingInvalidation.value) return;
 
     if (!playUrl.value && !preferMonitorPage.value) {
       playerError.value = runtimeInfo.playbackStatus === 'failed' ? '视频服务暂不可用' : '未配置视频播放地址';
@@ -277,14 +293,18 @@
         backBufferLength: 30,
       });
 
-      hls.attachMedia(video);
-      hls.on(Hls.Events.MEDIA_ATTACHED, () => hls?.loadSource(playUrl.value));
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      const currentPlayer = hls;
+      currentPlayer.attachMedia(video);
+      currentPlayer.on(Hls.Events.MEDIA_ATTACHED, () => {
+        if (hls === currentPlayer && !bindingInvalidation.value) currentPlayer.loadSource(playUrl.value);
+      });
+      currentPlayer.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (hls !== currentPlayer || bindingInvalidation.value) return;
         playerLoading.value = false;
         void tryPlay(video);
       });
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (!data.fatal) return;
+      currentPlayer.on(Hls.Events.ERROR, (_event, data) => {
+        if (hls !== currentPlayer || !data.fatal) return;
         console.warn('[CameraMonitorPopup] HLS playback failed.', {
           type: data.type,
           details: data.details,
@@ -326,16 +346,30 @@
 
   watch(
     () => [props.visible, props.runtimeInfo?.entityId, props.runtimeInfo?.playbackSessionId] as const,
-    () => {
+    (current, previous) => {
+      if (previous && current.every((value, index) => value === previous[index])) return;
+      bindingInvalidation.value = '';
       syncActiveVideoSession();
     },
     { immediate: true },
   );
 
   watch(
-    () => [props.visible, props.runtimeInfo?.entityId, playUrl.value, props.runtimeInfo?.streamOnline],
-    async () => {
+    // Compare playback fields individually: runtime snapshots also change for ordinary telemetry.
+    [
+      () => props.visible,
+      () => props.runtimeInfo?.entityId,
+      () => props.runtimeInfo?.playbackSessionId,
+      playUrl,
+      () => props.runtimeInfo?.streamOnline,
+    ],
+    async (_current, _previous, onCleanup) => {
+      let cancelled = false;
+      onCleanup(() => {
+        cancelled = true;
+      });
       await nextTick();
+      if (cancelled) return;
 
       if (props.visible) {
         await initPlayer();

@@ -296,13 +296,29 @@ public class DeviceProfileServiceTest extends AbstractServiceTest {
     }
 
     @Test
+    public void testSystemMonitorProfileIsIdempotentAndProtected() {
+        DeviceProfile monitor = deviceProfileService.ensureMonitorDeviceProfile(tenantId);
+        Assert.assertEquals(monitor.getId(), deviceProfileService.ensureMonitorDeviceProfile(tenantId).getId());
+        Assert.assertFalse(monitor.isDefault());
+        Assert.assertThrows(DataValidationException.class, () -> deviceProfileService.deleteDeviceProfile(tenantId, monitor.getId()));
+        Assert.assertThrows(DataValidationException.class, () -> deviceProfileService.setDefaultDeviceProfile(tenantId, monitor.getId()));
+        DeviceProfile renamed = new DeviceProfile(monitor);
+        renamed.setName("renamed-monitor");
+        Assert.assertThrows(DataValidationException.class, () -> deviceProfileService.saveDeviceProfile(renamed, false, true));
+        DeviceProfile forged = createDeviceProfile(tenantId, "forged-monitor");
+        forged.getProfileData().setSystemType("MONITOR");
+        forged.setProfileData(forged.getProfileData());
+        Assert.assertThrows(DataValidationException.class, () -> deviceProfileService.saveDeviceProfile(forged, false, true));
+    }
+
+    @Test
     public void testFindDeviceProfiles() {
 
         List<DeviceProfile> deviceProfiles = new ArrayList<>();
         PageLink pageLink = new PageLink(17);
         PageData<DeviceProfile> pageData = deviceProfileService.findDeviceProfiles(tenantId, pageLink);
         Assert.assertFalse(pageData.hasNext());
-        Assert.assertEquals(1, pageData.getTotalElements());
+        Assert.assertEquals(2, pageData.getTotalElements());
         deviceProfiles.addAll(pageData.getData());
 
         for (int i = 0; i < 28; i++) {
@@ -326,7 +342,7 @@ public class DeviceProfileServiceTest extends AbstractServiceTest {
         Assert.assertEquals(deviceProfiles, loadedDeviceProfiles);
 
         for (DeviceProfile deviceProfile : loadedDeviceProfiles) {
-            if (!deviceProfile.isDefault()) {
+            if (!deviceProfile.isDefault() && !org.thingsboard.server.common.data.device.profile.MonitorDeviceProfile.isMonitor(deviceProfile)) {
                 deviceProfileService.deleteDeviceProfile(tenantId, deviceProfile.getId());
             }
         }
@@ -334,7 +350,7 @@ public class DeviceProfileServiceTest extends AbstractServiceTest {
         pageLink = new PageLink(17);
         pageData = deviceProfileService.findDeviceProfiles(tenantId, pageLink);
         Assert.assertFalse(pageData.hasNext());
-        Assert.assertEquals(1, pageData.getTotalElements());
+        Assert.assertEquals(2, pageData.getTotalElements());
     }
 
     @Test
@@ -344,7 +360,7 @@ public class DeviceProfileServiceTest extends AbstractServiceTest {
         PageLink pageLink = new PageLink(17);
         PageData<DeviceProfile> deviceProfilePageData = deviceProfileService.findDeviceProfiles(tenantId, pageLink);
         Assert.assertFalse(deviceProfilePageData.hasNext());
-        Assert.assertEquals(1, deviceProfilePageData.getTotalElements());
+        Assert.assertEquals(2, deviceProfilePageData.getTotalElements());
         deviceProfiles.addAll(deviceProfilePageData.getData());
 
         for (int i = 0; i < 28; i++) {
@@ -375,7 +391,7 @@ public class DeviceProfileServiceTest extends AbstractServiceTest {
         Assert.assertEquals(deviceProfileInfos, loadedDeviceProfileInfos);
 
         for (DeviceProfile deviceProfile : deviceProfiles) {
-            if (!deviceProfile.isDefault()) {
+            if (!deviceProfile.isDefault() && !org.thingsboard.server.common.data.device.profile.MonitorDeviceProfile.isMonitor(deviceProfile)) {
                 deviceProfileService.deleteDeviceProfile(tenantId, deviceProfile.getId());
             }
         }
@@ -383,12 +399,12 @@ public class DeviceProfileServiceTest extends AbstractServiceTest {
         pageLink = new PageLink(17);
         pageData = deviceProfileService.findDeviceProfileInfos(tenantId, pageLink, null);
         Assert.assertFalse(pageData.hasNext());
-        Assert.assertEquals(1, pageData.getTotalElements());
+        Assert.assertEquals(2, pageData.getTotalElements());
     }
 
     @Test
     public void testFindAllDeviceProfilesByTenantId() {
-        int deviceProfilesCount = 4; // 3 created + default
+        int deviceProfilesCount = 5; // 3 created + default + system monitor
         var deviceProfiles = new ArrayList<DeviceProfile>(4);
 
         var profileC = deviceProfileService.saveDeviceProfile(
@@ -407,6 +423,7 @@ public class DeviceProfileServiceTest extends AbstractServiceTest {
 
 
         deviceProfiles.add(deviceProfileService.findDefaultDeviceProfile(tenantId));
+        deviceProfiles.add(deviceProfileService.ensureMonitorDeviceProfile(tenantId));
 
         List<EntityInfo> sortedProfileInfos = deviceProfiles.stream()
                 .map(profile -> new EntityInfo(profile.getId(), profile.getName()))

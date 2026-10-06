@@ -531,7 +531,7 @@ public class DeviceProfileControllerTest extends AbstractControllerTest {
                 new TypeReference<>() {
                 }, pageLink);
         Assert.assertFalse(pageData.hasNext());
-        Assert.assertEquals(1, pageData.getTotalElements());
+        Assert.assertEquals(2, pageData.getTotalElements());
         deviceProfiles.addAll(pageData.getData());
 
         Mockito.reset(tbClusterService, auditLogService);
@@ -565,7 +565,7 @@ public class DeviceProfileControllerTest extends AbstractControllerTest {
         Assert.assertEquals(deviceProfiles, loadedDeviceProfiles);
 
         for (DeviceProfile deviceProfile : loadedDeviceProfiles) {
-            if (!deviceProfile.isDefault()) {
+            if (!deviceProfile.isDefault() && !org.thingsboard.server.common.data.device.profile.MonitorDeviceProfile.isMonitor(deviceProfile)) {
                 doDelete("/api/deviceProfile/" + deviceProfile.getId().getId().toString())
                         .andExpect(status().isOk());
             }
@@ -580,7 +580,7 @@ public class DeviceProfileControllerTest extends AbstractControllerTest {
                 new TypeReference<>() {
                 }, pageLink);
         Assert.assertFalse(pageData.hasNext());
-        Assert.assertEquals(1, pageData.getTotalElements());
+        Assert.assertEquals(2, pageData.getTotalElements());
     }
 
     @Test
@@ -591,7 +591,7 @@ public class DeviceProfileControllerTest extends AbstractControllerTest {
                 new TypeReference<PageData<DeviceProfile>>() {
                 }, pageLink);
         Assert.assertFalse(deviceProfilePageData.hasNext());
-        Assert.assertEquals(1, deviceProfilePageData.getTotalElements());
+        Assert.assertEquals(2, deviceProfilePageData.getTotalElements());
         deviceProfiles.addAll(deviceProfilePageData.getData());
 
         for (int i = 0; i < 28; i++) {
@@ -623,7 +623,7 @@ public class DeviceProfileControllerTest extends AbstractControllerTest {
         Assert.assertEquals(deviceProfileInfos, loadedDeviceProfileInfos);
 
         for (DeviceProfile deviceProfile : deviceProfiles) {
-            if (!deviceProfile.isDefault()) {
+            if (!deviceProfile.isDefault() && !org.thingsboard.server.common.data.device.profile.MonitorDeviceProfile.isMonitor(deviceProfile)) {
                 doDelete("/api/deviceProfile/" + deviceProfile.getId().getId().toString())
                         .andExpect(status().isOk());
             }
@@ -634,7 +634,7 @@ public class DeviceProfileControllerTest extends AbstractControllerTest {
                 new TypeReference<PageData<DeviceProfileInfo>>() {
                 }, pageLink);
         Assert.assertFalse(pageData.hasNext());
-        Assert.assertEquals(1, pageData.getTotalElements());
+        Assert.assertEquals(2, pageData.getTotalElements());
     }
 
     @Test
@@ -1098,7 +1098,7 @@ public class DeviceProfileControllerTest extends AbstractControllerTest {
                 new TypeReference<PageData<DeviceProfileInfo>>() {
                 }, pageLink);
         Assert.assertNotNull("Device Profile Infos page data is null!", deviceProfileInfos);
-        Assert.assertEquals("Device Profile Infos Page data is empty! Expected to have default profile created!", 1, deviceProfileInfos.getTotalElements());
+        Assert.assertEquals("Device Profile Infos Page data is empty! Expected to have default and monitor profiles created!", 2, deviceProfileInfos.getTotalElements());
         List<EntityInfo> expectedDeviceProfileNames = deviceProfileInfos.getData().stream()
                 .map(info -> new EntityInfo(info.getId(), info.getName()))
                 .sorted(Comparator.comparing(EntityInfo::getName))
@@ -1108,7 +1108,7 @@ public class DeviceProfileControllerTest extends AbstractControllerTest {
         Assert.assertNotNull("Device Profile Names list is null!", deviceProfileNames);
         Assert.assertFalse("Device Profile Names list is empty!", deviceProfileNames.isEmpty());
         Assert.assertEquals(expectedDeviceProfileNames, deviceProfileNames);
-        Assert.assertEquals(1, deviceProfileNames.size());
+        Assert.assertEquals(2, deviceProfileNames.size());
         Assert.assertEquals(DEFAULT_DEVICE_TYPE, deviceProfileNames.get(0).getName());
 
         int count = 3;
@@ -1123,7 +1123,7 @@ public class DeviceProfileControllerTest extends AbstractControllerTest {
                 new TypeReference<>() {
                 }, pageLink);
         Assert.assertNotNull("Device Profile Infos page data is null!", deviceProfileInfos);
-        Assert.assertEquals("Device Profile Infos Page data is empty! Expected to have default profile created + count value!", 1 + count, deviceProfileInfos.getTotalElements());
+        Assert.assertEquals("Device Profile Infos Page data is empty! Expected to have default + monitor + count profiles!", 2 + count, deviceProfileInfos.getTotalElements());
         expectedDeviceProfileNames = deviceProfileInfos.getData().stream()
                 .map(info -> new EntityInfo(info.getId(), info.getName()))
                 .sorted(Comparator.comparing(EntityInfo::getName))
@@ -1134,14 +1134,14 @@ public class DeviceProfileControllerTest extends AbstractControllerTest {
         Assert.assertNotNull("Device Profile Names list is null!", deviceProfileNames);
         Assert.assertFalse("Device Profile Names list is empty!", deviceProfileNames.isEmpty());
         Assert.assertEquals(expectedDeviceProfileNames, deviceProfileNames);
-        Assert.assertEquals(1 + count, deviceProfileNames.size());
+        Assert.assertEquals(2 + count, deviceProfileNames.size());
 
         deviceProfileNames = doGetTyped("/api/deviceProfile/names?activeOnly=true", new TypeReference<>() {
         });
         Assert.assertNotNull("Device Profile Names list is null!", deviceProfileNames);
         Assert.assertFalse("Device Profile Names list is empty!", deviceProfileNames.isEmpty());
         var expectedDeviceProfileNamesWithoutDefault = expectedDeviceProfileNames.stream()
-                .filter(entityInfo -> !entityInfo.getName().equals(DEFAULT_DEVICE_TYPE))
+                .filter(entityInfo -> !entityInfo.getName().equals(DEFAULT_DEVICE_TYPE) && !entityInfo.getName().equals("monitor"))
                 .collect(Collectors.toList());
         Assert.assertEquals(expectedDeviceProfileNamesWithoutDefault, deviceProfileNames);
         Assert.assertEquals(count, deviceProfileNames.size());

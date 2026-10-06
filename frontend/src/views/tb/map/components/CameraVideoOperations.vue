@@ -4,17 +4,21 @@
       <div class="camera-video-operations__section-header">
         <span>媒体状态与截图</span>
         <div class="camera-video-operations__actions">
-          <button type="button" :disabled="statusLoading" @click="refreshStatus">刷新状态</button>
+          <button type="button" :disabled="statusLoading" @click="refreshStatus()">刷新状态</button>
           <button type="button" :disabled="snapshotLoading" @click="refreshSnapshot">刷新截图</button>
         </div>
       </div>
+
+      <div v-if="!status && !statusLoading && !statusError" class="camera-video-operations__message"
+        >尚未查询媒体状态，请点击“刷新状态”。</div
+      >
 
       <div class="camera-video-operations__status-grid">
         <span>流状态：{{ status?.status || '-' }}</span>
         <span>媒体在线：{{ status ? booleanText(status.online) : '-' }}</span>
         <span>观看数：{{ status?.readerCount ?? '-' }}</span>
         <span>活动会话：{{ status?.activeSessions ?? '-' }}</span>
-        <span class="camera-video-operations__wide">更新时间：{{ formatTime(status?.updatedAt) }}</span>
+        <span class="camera-video-operations__wide">上次查询：{{ formatTime(statusQueriedAt) }}</span>
       </div>
       <div v-if="statusError" class="camera-video-operations__message camera-video-operations__message--error">
         {{ statusError }}
@@ -22,7 +26,7 @@
 
       <div class="camera-video-operations__snapshot">
         <img v-if="snapshotUrl" :src="snapshotUrl" alt="摄像头最新截图" />
-        <span v-else>{{ snapshotLoading ? '正在获取截图...' : snapshotError || '暂无截图' }}</span>
+        <span v-else>{{ snapshotLoading ? '正在获取截图...' : snapshotError || '点击“刷新截图”获取画面' }}</span>
       </div>
     </section>
 
@@ -153,6 +157,12 @@
     supportsZoom?: boolean;
     supportsPreset?: boolean;
     supportsPlayback?: boolean;
+    playbackSessionId?: string;
+    expectedSource?: { provider: string; app: string; stream: string };
+  }>();
+
+  const emit = defineEmits<{
+    (e: 'binding-invalidated', deviceId: string, message: string): void;
   }>();
 
   const { showMessage } = useMessage();
@@ -181,7 +191,10 @@
   const activeRecordingSession = ref<CameraRecordingSession | null>(null);
 
   let statusTimer: number | undefined;
+  const statusQueriedAt = ref(0);
   let statusRequestId = 0;
+  let bindingCheckRequestId = 0;
+  let bindingCheckLoading = false;
   let snapshotRequestId = 0;
   let ptzRequestId = 0;
   let recordingsRequestId = 0;
@@ -242,26 +255,62 @@
     }
   }
 
-  async function refreshStatus() {
+  async function refreshStatus(background = false) {
     const deviceId = normalizedDeviceId.value;
-    if (!props.visible || !deviceId || statusLoading.value) return;
+    if (!props.visible || !deviceId || (background ? bindingCheckLoading : statusLoading.value)) return;
 
-    const requestId = ++statusRequestId;
-    statusLoading.value = true;
-    statusError.value = '';
+    const requestId = background ? ++bindingCheckRequestId : ++statusRequestId;
+    const isCurrent = () =>
+      requestId === (background ? bindingCheckRequestId : statusRequestId) &&
+      deviceId === normalizedDeviceId.value &&
+      props.visible;
+    if (background) bindingCheckLoading = true;
+    else {
+      statusLoading.value = true;
+      statusError.value = '';
+    }
     try {
       const result = await getVideoCameraStatus(deviceId);
-      if (requestId !== statusRequestId || deviceId !== normalizedDeviceId.value || !props.visible) return;
-      status.value = result;
+      if (!isCurrent()) return;
+      const expected = props.expectedSource;
+      if (
+        expected &&
+        (result.provider !== expected.provider || result.app !== expected.app || result.stream !== expected.stream)
+      ) {
+        invalidatePlayback(deviceId, '视频绑定已更换，请重新打开监控点位。');
+        return;
+      }
+      if (!background) {
+        status.value = result;
+        statusQueriedAt.value = Date.now();
+      }
     } catch (error) {
-      if (requestId === statusRequestId && deviceId === normalizedDeviceId.value && props.visible) {
-        statusError.value = errorMessage(error, '获取视频流状态失败');
+      if (isCurrent()) {
+        const httpStatus = Number((error as any)?.response?.status);
+        if ([401, 403, 404, 409].includes(httpStatus)) {
+          invalidatePlayback(
+            deviceId,
+            httpStatus === 404
+              ? '视频绑定已解除或设备已删除，请重新绑定后打开。'
+              : '视频播放授权或绑定已失效，请刷新后重试。',
+          );
+          return;
+        }
+        if (!background) statusError.value = errorMessage(error, '获取视频流状态失败');
       }
     } finally {
-      if (requestId === statusRequestId) {
-        statusLoading.value = false;
+      if (isCurrent()) {
+        if (background) bindingCheckLoading = false;
+        else statusLoading.value = false;
       }
     }
+  }
+
+  function invalidatePlayback(deviceId: string, message: string) {
+    stopStatusPolling();
+    resetForDeviceChange();
+    statusError.value = message;
+    emit('binding-invalidated', deviceId, message);
   }
 
   function revokeSnapshotUrl() {
@@ -529,19 +578,22 @@
 
   function startStatusPolling() {
     stopStatusPolling();
-    if (!props.visible || !normalizedDeviceId.value) return;
-    void refreshStatus();
-    statusTimer = window.setInterval(() => void refreshStatus(), 10_000);
+    if (!props.visible || !normalizedDeviceId.value || !props.playbackSessionId) return;
+    void refreshStatus(true);
+    statusTimer = window.setInterval(() => void refreshStatus(true), 10_000);
   }
 
   function resetForDeviceChange() {
     ++statusRequestId;
+    ++bindingCheckRequestId;
+    bindingCheckLoading = false;
     ++snapshotRequestId;
     ++ptzRequestId;
     ++recordingsRequestId;
     ++recordingRequestId;
     ++recordingControlRequestId;
     status.value = null;
+    statusQueriedAt.value = 0;
     statusError.value = '';
     statusLoading.value = false;
     snapshotLoading.value = false;
@@ -559,14 +611,13 @@
   }
 
   watch(
-    () => [props.visible, normalizedDeviceId.value] as const,
-    ([visible, deviceId], previous) => {
-      if (!previous || previous[1] !== deviceId || !visible) {
+    [() => props.visible, normalizedDeviceId, () => props.playbackSessionId],
+    ([visible, deviceId, sessionId], previous) => {
+      if (!previous || previous[1] !== deviceId || previous[2] !== sessionId || !visible) {
         resetForDeviceChange();
       }
       startStatusPolling();
       if (visible && deviceId) {
-        void refreshSnapshot();
         if (playbackAvailable.value) void queryRecordings();
       }
     },
@@ -576,6 +627,7 @@
   onBeforeUnmount(() => {
     stopStatusPolling();
     ++statusRequestId;
+    ++bindingCheckRequestId;
     ++snapshotRequestId;
     ++ptzRequestId;
     ++recordingsRequestId;

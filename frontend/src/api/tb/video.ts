@@ -340,3 +340,74 @@ export function deleteVideoCameraBinding(tbDeviceId: string) {
     { errorMessageMode: 'none' },
   );
 }
+
+export interface VideoSource {
+  sourceId: number;
+  name: string;
+  provider: string;
+  app: string;
+  stream: string;
+  mediaServerId?: string;
+  online: boolean;
+  occupied: boolean;
+  boundToCurrentDevice: boolean;
+}
+export interface VideoSourcePage {
+  data: VideoSource[];
+  total: number;
+  hasNext: boolean;
+}
+export interface VideoBindingSelection {
+  sourceId: number;
+  app: string;
+  stream: string;
+  expectedUpdatedTime: number;
+  expectedBindingId?: string;
+}
+const managementUrl = (id: string) => `/api/video/devices/${encodeURIComponent(id)}`;
+
+export function getManagedVideoBinding(id: string) {
+  return defHttp.get<{ binding: VideoCameraBinding | null; source: VideoSource | null; message?: string }>(
+    { url: `${managementUrl(id)}/video-management` },
+    { errorMessageMode: 'none' },
+  );
+}
+export function getVideoSources(id: string, page: number, textSearch: string) {
+  return defHttp.get<VideoSourcePage>(
+    { url: `${managementUrl(id)}/sources`, params: { page, pageSize: 20, textSearch } },
+    { errorMessageMode: 'none' },
+  );
+}
+export function previewVideoSource(id: string, source: Pick<VideoSource, 'sourceId' | 'app' | 'stream'>) {
+  return defHttp.postJson<VideoPlaybackInfo>(
+    {
+      url: `${managementUrl(id)}/preview`,
+      data: { sourceId: source.sourceId, app: source.app, stream: source.stream },
+    },
+    { errorMessageMode: 'none' },
+  );
+}
+export function stopVideoPreview(id: string, sessionId: string) {
+  return defHttp.postJson<VideoStopResult>(
+    { url: `${managementUrl(id)}/preview/stop`, data: { sessionId } },
+    { errorMessageMode: 'none' },
+  );
+}
+export function saveManagedVideoBinding(id: string, selection: VideoBindingSelection) {
+  return defHttp.put<VideoCameraBinding>(
+    { url: `${managementUrl(id)}/video-management`, data: selection, headers: { 'content-type': 'application/json' } },
+    { errorMessageMode: 'none' },
+  );
+}
+export function deleteManagedVideoBinding(id: string, binding: VideoCameraBinding) {
+  const query = new URLSearchParams({
+    expectedUpdatedTime: String(binding.updatedTime),
+    expectedBindingId: binding.id,
+  });
+  return defHttp.delete<void>(
+    {
+      url: `${managementUrl(id)}/video-management?${query}`,
+    },
+    { errorMessageMode: 'none' },
+  );
+}

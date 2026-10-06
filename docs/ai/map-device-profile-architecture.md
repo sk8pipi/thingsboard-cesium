@@ -39,3 +39,11 @@ image 可省略。设备信息读取失败返回空 entityMetadata，前端显�
 配置改名图标稳定，换配置同步类型；不同 ID 同名配置分别统计；配置元数据不受遥测覆盖；图片异步加载、失败回退、卸载无后续渲染；单点与配置继承正确；新选点自动分类，旧样式冲突可解；坐标、模型锚点、模板排除和保存重试仍成立。真实 WebGL、客户会话、原生图片接口和视频播放的现场验收与自动测试分开记录。
 
 2026-09-12：用户批准统一改为设备配置驱动、复用原生图片、摄像头统一外观、自动选点和旧模板迁移方案。实现与实测记录见 docs/changes/map-device-profile/。
+
+## 系统 monitor 配置扩展（2026-09-30）
+
+用户批准在 Vue 设备管理抽屉绑定视频。每租户内置 monitor 配置以 profileData.systemType=MONITOR 持久化；名称不构成身份。创建/保护/冲突处理遵循视频架构文档；本轮修改 Vue 配置管理和后端保护，仍不修改 Angular UI。
+
+地图 runtime entityMetadata 增加可选 `deviceProfileSystemType: "MONITOR"`，保留字段合并规则与原配置 ID/名称/图片一致。单配置 GET /api/deviceProfileInfo/{id} 返回安全 systemType 投影，选点时按配置 ID 查询；分页 info 的旧 DAO 投影不保证包含角色，不能靠它推断。批量加载地图设备按配置 ID 缓存查询（只在该次加载内有效），查询失败使用已有配置元数据回退。telemetry 不成为系统角色来源。
+
+系统 monitor 默认 camera 图标和视频详情；普通同名 monitor 仍为普通数据设备。旧精确 camera 兼容，显式 deviceProfileStyles.pointKind 优先。新点、恢复点和自动加载读取角色，不自动创建绑定。点位标准化保留角色快照，运行时当前元数据优先。系统标记 JSON 的旧后端回退需独立兼容迁移，详见视频架构；没有实际执行模板或设备批量迁移。

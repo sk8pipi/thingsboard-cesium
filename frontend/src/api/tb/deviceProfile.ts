@@ -82,6 +82,7 @@ export interface DeviceProfile extends BasicModel<EntityType.DEVICE_PROFILE> {
   softwareId?: EntityId<EntityType.OTA_PACKAGE>;
   externalId?: EntityId<EntityType.DEVICE_PROFILE>;
   profileData?: {
+    systemType?: 'MONITOR';
     configuration?: { type: 'DEFAULT' };
     transportConfiguration?: { type: TransportType };
     thingModelDefine: { properties?: []; services?: []; events?: [] };
@@ -91,6 +92,7 @@ export interface DeviceProfile extends BasicModel<EntityType.DEVICE_PROFILE> {
   searchText?: string;
 }
 export interface DeviceProfileInfo {
+  systemType?: 'MONITOR';
   tenantId?: EntityId<EntityType.TENANT>;
   id?: EntityId<EntityType.DEVICE_PROFILE>;
   type?: 'DEFAULT';
@@ -151,6 +153,12 @@ export function deviceProfileList(params: BasicQuery) {
   return defHttp.get<Page<DeviceProfile>>({
     url: '/api/deviceProfiles',
     params,
+  });
+}
+
+export function getMonitorProfileStatus() {
+  return defHttp.get<{ state: 'READY' | 'NAME_CONFLICT'; deviceProfileId?: string }>({
+    url: '/api/deviceProfile/monitor-status',
   });
 }
 

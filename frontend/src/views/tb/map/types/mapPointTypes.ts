@@ -131,6 +131,8 @@ export interface CameraRuntimeInfo extends Partial<DeviceProfileMetadata> {
   playbackExpiresAt?: number;
   playbackStatus?: 'offline' | 'starting' | 'ready' | 'degraded' | 'stopping' | 'failed';
   playbackProtocol?: 'hls';
+  playbackSource?: { provider: string; app: string; stream: string };
+  playbackError?: string;
   supportsLive?: boolean;
   supportsPlayback?: boolean;
   supportsPtz?: boolean;

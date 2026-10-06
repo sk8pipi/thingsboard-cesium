@@ -105,8 +105,10 @@ try {
         throw 'ThingsBoard native UI index.html is missing. Backend startup was stopped to avoid an empty UI.'
     }
 
-    Write-Host 'Building shared data and DAO modules required by the application.'
-    & $mavenCommand.Source -pl 'common/data,dao' -DskipTests install
+    Write-Host 'Building shared data, DAO API and dependency modules required by the application.'
+    # Build dependencies from this checkout before installing them for spring-boot:run.
+    # Otherwise dao may compile against a stale dao-api JAR in the local Maven repository.
+    & $mavenCommand.Source -pl 'common/data,dao' -am -DskipTests install
     if ($LASTEXITCODE -ne 0) {
         throw "ThingsBoard shared backend modules build exited with code $LASTEXITCODE"
     }

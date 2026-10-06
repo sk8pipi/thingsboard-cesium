@@ -52,6 +52,7 @@ export function normalizeMapPoint(point: unknown): MapPoint | null {
     deviceProfileId: typeof rawPoint.deviceProfileId === 'string' ? rawPoint.deviceProfileId : undefined,
     deviceProfileName: typeof rawPoint.deviceProfileName === 'string' ? rawPoint.deviceProfileName : undefined,
     deviceProfileImage: typeof rawPoint.deviceProfileImage === 'string' ? rawPoint.deviceProfileImage : undefined,
+    deviceProfileSystemType: rawPoint.deviceProfileSystemType === 'MONITOR' ? ('MONITOR' as const) : undefined,
     pointStyleOverride:
       rawPoint.pointStyleOverride && typeof rawPoint.pointStyleOverride === 'object'
         ? (rawPoint.pointStyleOverride as SensorMapPoint['sensorStyleOverride'])

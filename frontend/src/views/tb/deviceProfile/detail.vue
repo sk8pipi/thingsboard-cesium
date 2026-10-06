@@ -29,7 +29,9 @@
         <a-button
           type="primary"
           @click="handleSetDefault"
-          v-if="!(record.name == 'TbServiceQueue' || record.default == true)"
+          v-if="
+            !(record.name == 'TbServiceQueue' || record.default == true || record.profileData?.systemType === 'MONITOR')
+          "
         >
           <Icon :icon="'ant-design:flag-outlined'" />{{ t('tb.deviceProfile.action.setDefault') }}
         </a-button>
@@ -40,7 +42,9 @@
           type="primary"
           danger
           @click="handleDeleteDeviceProfile"
-          v-if="!(record.name == 'TbServiceQueue' || record.default == true)"
+          v-if="
+            !(record.name == 'TbServiceQueue' || record.default == true || record.profileData?.systemType === 'MONITOR')
+          "
         >
           <Icon :icon="'ant-design:delete-outlined'" />{{ t('tb.deviceProfile.action.delete') }}
         </a-button>

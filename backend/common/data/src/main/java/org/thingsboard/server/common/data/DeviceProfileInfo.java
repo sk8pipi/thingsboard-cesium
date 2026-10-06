@@ -45,7 +45,8 @@ public class DeviceProfileInfo extends EntityInfo {
     @Schema(description = "Tenant id.")
     private final TenantId tenantId;
 
-    @JsonCreator
+    private final String systemType;
+
     public DeviceProfileInfo(@JsonProperty("id") EntityId id,
                              @JsonProperty("tenantId") TenantId tenantId,
                              @JsonProperty("name") String name,
@@ -53,12 +54,22 @@ public class DeviceProfileInfo extends EntityInfo {
                              @JsonProperty("defaultDashboardId") DashboardId defaultDashboardId,
                              @JsonProperty("type") DeviceProfileType type,
                              @JsonProperty("transportType") DeviceTransportType transportType) {
+        this(id, tenantId, name, image, defaultDashboardId, type, transportType, null);
+    }
+
+    @JsonCreator
+    public DeviceProfileInfo(@JsonProperty("id") EntityId id, @JsonProperty("tenantId") TenantId tenantId,
+                             @JsonProperty("name") String name, @JsonProperty("image") String image,
+                             @JsonProperty("defaultDashboardId") DashboardId defaultDashboardId,
+                             @JsonProperty("type") DeviceProfileType type, @JsonProperty("transportType") DeviceTransportType transportType,
+                             @JsonProperty("systemType") String systemType) {
         super(id, name);
         this.tenantId = tenantId;
         this.image = image;
         this.defaultDashboardId = defaultDashboardId;
         this.type = type;
         this.transportType = transportType;
+        this.systemType = systemType;
     }
 
     public DeviceProfileInfo(UUID uuid, UUID tenantId, String name, String image, UUID defaultDashboardId, DeviceProfileType type, DeviceTransportType transportType) {
@@ -68,11 +79,12 @@ public class DeviceProfileInfo extends EntityInfo {
         this.defaultDashboardId = defaultDashboardId != null ? new DashboardId(defaultDashboardId) : null;
         this.type = type;
         this.transportType = transportType;
+        this.systemType = null;
     }
 
     public DeviceProfileInfo(DeviceProfile profile) {
         this(profile.getId(), profile.getTenantId(), profile.getName(), profile.getImage(), profile.getDefaultDashboardId(),
-                profile.getType(), profile.getTransportType());
+                profile.getType(), profile.getTransportType(), org.thingsboard.server.common.data.device.profile.MonitorDeviceProfile.isMonitor(profile) ? "MONITOR" : null);
     }
 
 }

@@ -132,7 +132,18 @@ public class VideoCameraBindingRepository {
                 mediaServerId);
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public VideoCameraBinding save(UUID tenantId, UUID deviceId, VideoCameraBindingRequest request) {
+        return saveChecked(tenantId, deviceId, request, null, null);
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public VideoCameraBinding saveChecked(UUID tenantId, UUID deviceId, VideoCameraBindingRequest request, Long expectedTime, UUID expectedId) {
+        lockMutation(tenantId, deviceId);
+        checkRevision(tenantId, deviceId, expectedTime, expectedId);
+        if (isOccupied(request.provider(), request.streamApp(), request.streamId(), deviceId)) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "Video source is already bound to another device");
+        }
         long now = System.currentTimeMillis();
         UUID id = UUID.randomUUID();
         return jdbcTemplate.queryForObject("""
@@ -143,7 +154,7 @@ public class VideoCameraBindingRepository {
                         )
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT (tb_device_id) DO UPDATE SET
-                            updated_time = EXCLUDED.updated_time,
+                            updated_time = GREATEST(EXCLUDED.updated_time, video_camera_binding.updated_time + 1),
                             camera_code = EXCLUDED.camera_code,
                             provider = EXCLUDED.provider,
                             provider_device_id = EXCLUDED.provider_device_id,
@@ -172,7 +183,15 @@ public class VideoCameraBindingRepository {
                 request.enabled());
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public boolean delete(UUID tenantId, UUID deviceId) {
+        return deleteChecked(tenantId, deviceId, null, null);
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public boolean deleteChecked(UUID tenantId, UUID deviceId, Long expectedTime, UUID expectedId) {
+        lockMutation(tenantId, deviceId);
+        checkRevision(tenantId, deviceId, expectedTime, expectedId);
         return jdbcTemplate.update("""
                 DELETE FROM video_camera_binding
                 WHERE tenant_id = ? AND tb_device_id = ?
@@ -195,5 +214,34 @@ public class VideoCameraBindingRepository {
                 resultSet.getString("stream_id"),
                 resultSet.getString("preferred_protocol"),
                 resultSet.getBoolean("enabled"));
+    }
+
+    private void lockMutation(UUID tenantId, UUID deviceId) {
+        jdbcTemplate.query("SELECT pg_advisory_xact_lock(846920261)", result -> {}, new Object[0]);
+        List<UUID> devices = jdbcTemplate.query("SELECT id FROM device WHERE id = ? AND tenant_id = ? FOR UPDATE",
+                (row, index) -> row.getObject("id", UUID.class), deviceId, tenantId);
+        if (devices.isEmpty()) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Device no longer exists in this tenant");
+    }
+
+    private void checkRevision(UUID tenantId, UUID deviceId, Long expectedTime, UUID expectedId) {
+        if (expectedTime == null) return;
+        Optional<VideoCameraBinding> existing = findByTenantIdAndDeviceId(tenantId, deviceId);
+        if (expectedTime < 0 || (existing.isEmpty() ? expectedTime != 0 || expectedId != null
+                : expectedTime != existing.get().updatedTime() || !existing.get().id().equals(expectedId))) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "Binding changed; reload before saving");
+        }
+    }
+
+    public boolean isOccupied(String provider, String app, String stream, UUID deviceId) {
+        // Old tables or device tenant transfers can leave stale mappings. Only a
+        // device still belonging to the binding's tenant can reserve a source.
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM video_camera_binding b
+                    JOIN device d ON d.id = b.tb_device_id AND d.tenant_id = b.tenant_id
+                    WHERE b.provider = ? AND b.stream_app = ? AND b.stream_id = ? AND b.tb_device_id <> ?
+                )
+                """,
+                Boolean.class, provider, app, stream, deviceId));
     }
 }

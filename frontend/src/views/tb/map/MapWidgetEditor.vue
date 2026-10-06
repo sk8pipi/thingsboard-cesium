@@ -700,6 +700,7 @@
     type DeviceProfileRules,
     type DeviceProfileRule,
   } from './services/deviceProfilePresentation';
+  import { loadMapDeviceProfile } from './services/loadMapDeviceProfile';
   import { computed, createApp, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { getAttributesByScope, getTimeseriesKeys } from '/@/api/tb/telemetry';
   import { getTenantAssetInfoList } from '/@/api/tb/asset';
@@ -2544,7 +2545,7 @@
           ids.slice(index, index + 8).map(async (deviceId) => {
             const type = draftExcludedPointTypes.value[deviceId];
             try {
-              const device = await getDeviceInfoById(deviceId);
+              const device = await loadMapDeviceProfile(await getDeviceInfoById(deviceId));
               const profile = readDeviceProfile(device);
               const kind = profile.deviceProfileId
                 ? (effectiveProfileRules.value[profile.deviceProfileId] || defaultProfileRule(profile)).pointKind
@@ -2576,7 +2577,7 @@
     const request = ++pointActionRequest;
     removedPointsLoading.value = true;
     try {
-      const device = await getDeviceInfoById(entry.deviceId);
+      const device = await loadMapDeviceProfile(await getDeviceInfoById(entry.deviceId));
       const location = await loadDeviceMapPointLocation(entry.deviceId);
       if (request !== pointActionRequest || !removedPointsVisible.value) return;
       if (!repick && !location) throw new Error('设备没有可用坐标，请使用“重新选点恢复”');
@@ -2667,7 +2668,7 @@
     const request = ++pointActionRequest;
     let device;
     try {
-      device = await getDeviceInfoById(deviceId);
+      device = await loadMapDeviceProfile(await getDeviceInfoById(deviceId));
       const location = await getMapDeviceLocation(deviceId);
       if (request !== pointActionRequest) return false;
       templateRuntimeDevices.value[deviceId] = {

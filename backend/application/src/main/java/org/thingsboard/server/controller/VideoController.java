@@ -179,6 +179,10 @@ public class VideoController extends BaseController {
     public VideoStopResult stopPlayback(
             @PathVariable String deviceId,
             @RequestBody(required = false) VideoStopRequest request) throws ThingsboardException {
+        if (request != null && request.sessionId() != null && !Boolean.TRUE.equals(request.force())) {
+            Device device = checkDeviceId(new DeviceId(toUUID(deviceId)), Operation.READ);
+            return videoCameraService.releaseSession(device.getTenantId().getId(), device.getId().getId(), getCurrentUser().getId().getId(), request.sessionId(), false);
+        }
         VideoCameraBinding binding = readableBinding(deviceId);
         boolean allowForce = getCurrentUser().getAuthority() == Authority.TENANT_ADMIN;
         return videoCameraService.stopPlayback(
@@ -285,7 +289,9 @@ public class VideoController extends BaseController {
             @PathVariable String deviceId,
             @RequestBody VideoCameraBindingRequest request) throws ThingsboardException {
         Device device = checkDeviceId(new DeviceId(toUUID(deviceId)), Operation.WRITE);
-        return videoCameraService.saveBinding(device.getTenantId().getId(), device.getId().getId(), request);
+        VideoCameraBinding binding = videoCameraService.saveBinding(device.getTenantId().getId(), device.getId().getId(), request);
+        auditBinding(device, "video.bind.legacy", binding);
+        return binding;
     }
 
     @ApiOperation(value = "Delete camera binding", notes = "Deletes the video mapping for one ThingsBoard camera device.")
@@ -294,10 +300,78 @@ public class VideoController extends BaseController {
     public void deleteBinding(@PathVariable String deviceId) throws ThingsboardException {
         Device device = checkDeviceId(new DeviceId(toUUID(deviceId)), Operation.WRITE);
         videoCameraService.deleteBinding(device.getTenantId().getId(), device.getId().getId());
+        auditBinding(device, "video.unbind.legacy", null);
     }
 
     private VideoCameraBinding readableBinding(String deviceId) throws ThingsboardException {
         return bindingForOperation(deviceId, Operation.READ);
+    }
+
+    @PreAuthorize("hasAuthority('TENANT_ADMIN')")
+    @GetMapping("/devices/{deviceId}/video-management")
+    public org.thingsboard.server.service.video.VideoManagementState managementBinding(@PathVariable String deviceId) throws ThingsboardException {
+        Device device = monitorDevice(deviceId);
+        return videoCameraService.managementState(device.getTenantId().getId(), device.getId().getId());
+    }
+
+    @PreAuthorize("hasAuthority('TENANT_ADMIN')")
+    @GetMapping("/devices/{deviceId}/sources")
+    public org.thingsboard.server.service.video.VideoSourcePage listSources(@PathVariable String deviceId,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int pageSize,
+            @RequestParam(required = false) String textSearch) throws ThingsboardException {
+        Device device = monitorDevice(deviceId);
+        return videoCameraService.listSources(device.getTenantId().getId(), device.getId().getId(), page, pageSize, textSearch);
+    }
+
+    @PreAuthorize("hasAuthority('TENANT_ADMIN')")
+    @PostMapping("/devices/{deviceId}/preview")
+    public VideoPlaybackInfo preview(@PathVariable String deviceId,
+            @RequestBody org.thingsboard.server.service.video.VideoSourceRequest request) throws ThingsboardException {
+        Device device = monitorDevice(deviceId);
+        return videoCameraService.preview(device.getTenantId().getId(), device.getId().getId(), getCurrentUser().getId().getId(), request);
+    }
+
+    @PreAuthorize("hasAuthority('TENANT_ADMIN')")
+    @PostMapping("/devices/{deviceId}/preview/stop")
+    public VideoStopResult stopPreview(@PathVariable String deviceId, @RequestBody VideoStopRequest request) throws ThingsboardException {
+        // Cleanup remains available after a device changes its profile or its binding is removed.
+        Device device = checkDeviceId(new DeviceId(toUUID(deviceId)), Operation.READ);
+        return videoCameraService.releaseSession(device.getTenantId().getId(), device.getId().getId(), getCurrentUser().getId().getId(), request.sessionId(), true);
+    }
+
+    @PreAuthorize("hasAuthority('TENANT_ADMIN')")
+    @PutMapping("/devices/{deviceId}/video-management")
+    public VideoCameraBinding saveSelection(@PathVariable String deviceId,
+            @RequestBody org.thingsboard.server.service.video.VideoBindingSelection request) throws ThingsboardException {
+        Device device = monitorDevice(deviceId);
+        VideoCameraBinding binding = videoCameraService.saveSelection(device.getTenantId().getId(), device.getId().getId(), device.getName(), request);
+        auditBinding(device, binding.createdTime() == binding.updatedTime() ? "video.bind" : "video.rebind", binding);
+        return binding;
+    }
+
+    @PreAuthorize("hasAuthority('TENANT_ADMIN')")
+    @DeleteMapping("/devices/{deviceId}/video-management")
+    public void deleteSelection(@PathVariable String deviceId, @RequestParam long expectedUpdatedTime, @RequestParam UUID expectedBindingId) throws ThingsboardException {
+        Device device = monitorDevice(deviceId);
+        videoCameraService.deleteSelection(device.getTenantId().getId(), device.getId().getId(), expectedUpdatedTime, expectedBindingId);
+        auditBinding(device, "video.unbind", null);
+    }
+
+    private Device monitorDevice(String deviceId) throws ThingsboardException {
+        Device device = checkDeviceId(new DeviceId(toUUID(deviceId)), Operation.WRITE);
+        if (!org.thingsboard.server.common.data.device.profile.MonitorDeviceProfile.isMonitor(deviceProfileService.findDeviceProfileById(device.getTenantId(), device.getDeviceProfileId()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Video management requires the system monitor profile");
+        }
+        return device;
+    }
+
+    private void auditBinding(Device device, String action, VideoCameraBinding binding) throws ThingsboardException {
+        Device audit = new Device(device);
+        com.fasterxml.jackson.databind.node.ObjectNode info = org.thingsboard.server.common.data.BaseData.mapper.createObjectNode();
+        info.put("videoAction", action);
+        if (binding != null) { info.put("streamApp", binding.streamApp()); info.put("streamId", binding.streamId()); }
+        audit.setAdditionalInfo(info);
+        logEntityAction(getCurrentUser(), org.thingsboard.server.common.data.EntityType.DEVICE, audit, org.thingsboard.server.common.data.audit.ActionType.UPDATED);
     }
 
     private VideoCameraBinding bindingForOperation(

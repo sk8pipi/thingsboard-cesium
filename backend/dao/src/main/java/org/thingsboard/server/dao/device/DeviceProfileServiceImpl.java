@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.thingsboard.server.common.data.Device;
 import org.thingsboard.server.common.data.DeviceProfile;
+import org.thingsboard.server.common.data.device.profile.MonitorDeviceProfile;
 import org.thingsboard.server.common.data.DeviceProfileInfo;
 import org.thingsboard.server.common.data.DeviceProfileProvisionType;
 import org.thingsboard.server.common.data.DeviceProfileType;
@@ -166,6 +167,16 @@ public class DeviceProfileServiceImpl extends CachedVersionedEntityService<Devic
 
     @Override
     public DeviceProfile saveDeviceProfile(DeviceProfile deviceProfile, boolean doValidate, boolean publishSaveEvent) {
+        return saveProfileInternal(deviceProfile, doValidate, publishSaveEvent, false);
+    }
+
+    private DeviceProfile saveProfileInternal(DeviceProfile deviceProfile, boolean doValidate, boolean publishSaveEvent, boolean systemCreation) {
+        DeviceProfile persisted = deviceProfile.getId() == null ? null : deviceProfileDao.findById(deviceProfile.getTenantId(), deviceProfile.getId().getId());
+        try {
+            MonitorDeviceProfile.validateUpdate(deviceProfile, persisted, systemCreation);
+        } catch (IllegalArgumentException error) {
+            throw new DataValidationException(error.getMessage());
+        }
         log.trace("Executing saveDeviceProfile [{}]", deviceProfile);
         if (deviceProfile.getProfileData() != null && deviceProfile.getProfileData().getProvisionConfiguration() instanceof X509CertificateChainProvisionConfiguration) {
             X509CertificateChainProvisionConfiguration x509Configuration = (X509CertificateChainProvisionConfiguration) deviceProfile.getProfileData().getProvisionConfiguration();
@@ -232,6 +243,9 @@ public class DeviceProfileServiceImpl extends CachedVersionedEntityService<Devic
         if (deviceProfile == null) {
             return;
         }
+        if (!force && MonitorDeviceProfile.isMonitor(deviceProfile)) {
+            throw new DataValidationException("Deletion of system monitor Device Profile is prohibited!");
+        }
         if (!force && deviceProfile.isDefault()) {
             throw new DataValidationException("Deletion of Default Device Profile is prohibited!");
         }
@@ -270,6 +284,7 @@ public class DeviceProfileServiceImpl extends CachedVersionedEntityService<Devic
 
     @Override
     public DeviceProfile findOrCreateDeviceProfile(TenantId tenantId, String name) {
+        if (MonitorDeviceProfile.NAME.equals(name)) return ensureMonitorDeviceProfile(tenantId);
         log.trace("Executing findOrCreateDefaultDeviceProfile");
         DeviceProfile deviceProfile = findDeviceProfileByName(tenantId, name, false);
         if (deviceProfile == null) {
@@ -290,10 +305,34 @@ public class DeviceProfileServiceImpl extends CachedVersionedEntityService<Devic
     @Override
     public DeviceProfile createDefaultDeviceProfile(TenantId tenantId) {
         log.trace("Executing createDefaultDeviceProfile tenantId [{}]", tenantId);
-        return doCreateDeviceProfile(tenantId, "default", true, false);
+        DeviceProfile result = doCreateDeviceProfile(tenantId, "default", true, false);
+        ensureMonitorDeviceProfile(tenantId);
+        return result;
     }
 
     private DeviceProfile doCreateDeviceProfile(TenantId tenantId, String profileName, boolean defaultProfile, boolean publishSaveEvent) {
+        return doCreateDeviceProfile(tenantId, profileName, defaultProfile, publishSaveEvent, false);
+    }
+
+    @Override
+    public DeviceProfile ensureMonitorDeviceProfile(TenantId tenantId) {
+        validateId(tenantId, id -> INCORRECT_TENANT_ID + id);
+        DeviceProfile existing = deviceProfileDao.findByName(tenantId, MonitorDeviceProfile.NAME);
+        if (existing == null) {
+            try {
+                return doCreateDeviceProfile(tenantId, MonitorDeviceProfile.NAME, false, true, true);
+            } catch (DataValidationException error) {
+                if (!DEVICE_PROFILE_WITH_SUCH_NAME_ALREADY_EXISTS.equals(error.getMessage())) throw error;
+                existing = deviceProfileDao.findByName(tenantId, MonitorDeviceProfile.NAME);
+            }
+        }
+        if (!MonitorDeviceProfile.isMonitor(existing)) {
+            throw new DataValidationException("An ordinary profile named monitor already exists. Rename it before initializing the system monitor profile.");
+        }
+        return existing;
+    }
+
+    private DeviceProfile doCreateDeviceProfile(TenantId tenantId, String profileName, boolean defaultProfile, boolean publishSaveEvent, boolean systemCreation) {
         validateId(tenantId, id -> INCORRECT_TENANT_ID + id);
         DeviceProfile deviceProfile = new DeviceProfile();
         deviceProfile.setTenantId(tenantId);
@@ -310,8 +349,12 @@ public class DeviceProfileServiceImpl extends CachedVersionedEntityService<Devic
         deviceProfileData.setConfiguration(configuration);
         deviceProfileData.setTransportConfiguration(transportConfiguration);
         deviceProfileData.setProvisionConfiguration(provisionConfiguration);
+        if (systemCreation) {
+            deviceProfileData.setSystemType(MonitorDeviceProfile.SYSTEM_TYPE);
+            deviceProfile.setDescription("系统监控设备配置");
+        }
         deviceProfile.setProfileData(deviceProfileData);
-        return saveDeviceProfile(deviceProfile, true, publishSaveEvent);
+        return saveProfileInternal(deviceProfile, true, publishSaveEvent, systemCreation);
     }
 
     @Override
@@ -334,6 +377,9 @@ public class DeviceProfileServiceImpl extends CachedVersionedEntityService<Devic
         log.trace("Executing setDefaultDeviceProfile [{}]", deviceProfileId);
         validateId(deviceProfileId, id -> INCORRECT_DEVICE_PROFILE_ID + id);
         DeviceProfile deviceProfile = deviceProfileDao.findById(tenantId, deviceProfileId.getId());
+        if (MonitorDeviceProfile.isMonitor(deviceProfile)) {
+            throw new DataValidationException("System monitor profile cannot replace the default profile");
+        }
         if (!deviceProfile.isDefault()) {
             deviceProfile.setDefault(true);
             DeviceProfile previousDefaultDeviceProfile = findDefaultDeviceProfile(tenantId);
@@ -413,8 +459,7 @@ public class DeviceProfileServiceImpl extends CachedVersionedEntityService<Devic
             };
 
     private DeviceProfileInfo toDeviceProfileInfo(DeviceProfile profile) {
-        return profile == null ? null : new DeviceProfileInfo(profile.getId(), profile.getTenantId(), profile.getName(), profile.getImage(),
-                profile.getDefaultDashboardId(), profile.getType(), profile.getTransportType());
+        return profile == null ? null : new DeviceProfileInfo(profile);
     }
 
     private void formatDeviceProfileCertificate(DeviceProfile deviceProfile, X509CertificateChainProvisionConfiguration x509Configuration) {

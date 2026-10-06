@@ -1,7 +1,7 @@
 # 大屏与点位详情共用部件库
 
 - 任务编号：map-widget-library-unification
-- 当前状态：待人工提交
+- 当前状态：已完成（用户已提交 7eefbd9）
 - 当前主 Agent：主 Agent
 - 最后更新：2026-09-28
 

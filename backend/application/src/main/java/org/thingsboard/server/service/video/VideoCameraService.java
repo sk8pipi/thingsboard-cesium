@@ -39,6 +39,8 @@ public class VideoCameraService {
     private final VideoPlaybackSessionManager sessionManager;
     private final Map<String, VideoProvider> providers;
 
+    private final Map<UUID, Object> deviceLocks = new java.util.concurrent.ConcurrentHashMap<>();
+
     public VideoCameraService(
             VideoCameraBindingRepository bindingRepository,
             VideoPlaybackSessionManager sessionManager,
@@ -58,14 +60,26 @@ public class VideoCameraService {
     }
 
     public VideoCameraBinding saveBinding(UUID tenantId, UUID deviceId, VideoCameraBindingRequest request) {
-        return bindingRepository.save(tenantId, deviceId, normalize(request));
+        synchronized (deviceLocks.computeIfAbsent(deviceId, ignored -> new Object())) {
+            VideoCameraBindingRequest normalized = normalize(request);
+            if (DEFAULT_PROVIDER.equals(normalized.provider())) {
+                // Legacy writers still undergo provider existence validation and atomic occupancy checks.
+                wvp().currentSource(normalized.streamApp(), normalized.streamId());
+            }
+            VideoCameraBinding saved = bindingRepository.save(tenantId, deviceId, normalized);
+            sessionManager.invalidateDevice(tenantId, deviceId);
+            return saved;
+        }
     }
 
     public void deleteBinding(UUID tenantId, UUID deviceId) {
-        if (!bindingRepository.delete(tenantId, deviceId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "No video binding exists for ThingsBoard device: " + deviceId);
+        synchronized (deviceLocks.computeIfAbsent(deviceId, ignored -> new Object())) {
+            if (!bindingRepository.delete(tenantId, deviceId)) {
+                throw new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "No video binding exists for ThingsBoard device: " + deviceId);
+            }
+            sessionManager.invalidateDevice(tenantId, deviceId);
         }
     }
 
@@ -114,10 +128,13 @@ public class VideoCameraService {
             VideoCameraBinding binding,
             UUID userId,
             VideoPlayRequest request) {
-        if (!binding.enabled()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Video camera binding is disabled");
+        synchronized (deviceLocks.computeIfAbsent(binding.tbDeviceId(), ignored -> new Object())) {
+            binding = getBinding(binding.tenantId(), binding.tbDeviceId());
+            if (!binding.enabled()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Video camera binding is disabled");
+            }
+            return sessionManager.startPlayback(binding, provider(binding), userId, normalizePlayRequest(binding, request));
         }
-        return sessionManager.startPlayback(binding, provider(binding), userId, normalizePlayRequest(binding, request));
     }
 
     public VideoStopResult stopPlayback(
@@ -137,6 +154,71 @@ public class VideoCameraService {
 
     public long snapshotCacheSeconds() {
         return sessionManager.snapshotCacheSeconds();
+    }
+
+    public VideoSourcePage listSources(UUID tenantId, UUID deviceId, int page, int pageSize, String query) {
+        VideoSourcePage sources = wvp().listSources(page, pageSize, query);
+        VideoCameraBinding current = bindingRepository.findByTenantIdAndDeviceId(tenantId, deviceId).orElse(null);
+        return new VideoSourcePage(sources.data().stream().map(source -> source.withOccupancy(
+                bindingRepository.isOccupied(source.provider(), source.app(), source.stream(), deviceId),
+                current != null && current.provider().equals(source.provider()) && current.streamApp().equals(source.app()) && current.streamId().equals(source.stream()))).toList(), sources.total(), sources.hasNext());
+    }
+
+    public VideoManagementState managementState(UUID tenantId, UUID deviceId) {
+        VideoCameraBinding binding = bindingRepository.findByTenantIdAndDeviceId(tenantId, deviceId).orElse(null);
+        if (binding == null) return new VideoManagementState(null, null, null);
+        try {
+            VideoSource source = wvp().currentSource(binding.streamApp(), binding.streamId());
+            return new VideoManagementState(binding, source.withOccupancy(false, true), null);
+        } catch (ResponseStatusException error) {
+            return new VideoManagementState(binding, null, "当前源信息暂不可用，请检查视频平台连接或源是否仍在目录中；绑定仍保留");
+        }
+    }
+
+    public VideoCameraBinding saveSelection(UUID tenantId, UUID deviceId, String deviceName, VideoBindingSelection selection) {
+        synchronized (deviceLocks.computeIfAbsent(deviceId, ignored -> new Object())) {
+            if (selection == null || selection.expectedUpdatedTime() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Binding revision is required");
+            VideoSource source = wvp().resolveSource(new VideoSourceRequest(selection.sourceId(), selection.app(), selection.stream()));
+            VideoCameraBinding current = bindingRepository.findByTenantIdAndDeviceId(tenantId, deviceId).orElse(null);
+            String code = current == null ? deviceName : current.cameraCode();
+            boolean sameSource = current != null && DEFAULT_PROVIDER.equals(current.provider())
+                    && source.app().equals(current.streamApp()) && source.stream().equals(current.streamId());
+            VideoCameraBinding saved = bindingRepository.saveChecked(tenantId, deviceId,
+                    new VideoCameraBindingRequest(code, DEFAULT_PROVIDER,
+                            sameSource ? current.providerDeviceId() : null,
+                            sameSource ? current.providerChannelId() : null,
+                            source.mediaServerId(), source.app(), source.stream(), "hls", true),
+                    selection.expectedUpdatedTime(), selection.expectedBindingId());
+            sessionManager.invalidateDevice(tenantId, deviceId);
+            return saved;
+        }
+    }
+
+    public void deleteSelection(UUID tenantId, UUID deviceId, long revision, UUID bindingId) {
+        synchronized (deviceLocks.computeIfAbsent(deviceId, ignored -> new Object())) {
+            if (!bindingRepository.deleteChecked(tenantId, deviceId, revision, bindingId)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Video binding does not exist");
+            sessionManager.invalidateDevice(tenantId, deviceId);
+        }
+    }
+
+    public VideoPlaybackInfo preview(UUID tenantId, UUID deviceId, UUID userId, VideoSourceRequest request) {
+        VideoSource source = wvp().resolveSource(request);
+        if (bindingRepository.isOccupied(source.provider(), source.app(), source.stream(), deviceId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Video source is already bound to another device");
+        }
+        VideoCameraBinding draft = new VideoCameraBinding(UUID.randomUUID(), 0, 0, tenantId, deviceId, "preview", DEFAULT_PROVIDER,
+                null, null, source.mediaServerId(), source.app(), source.stream(), "hls", true);
+        return sessionManager.startPreview(draft, wvp(), userId);
+    }
+
+    public VideoStopResult releaseSession(UUID tenantId, UUID deviceId, UUID userId, String sessionId, boolean preview) {
+        return sessionManager.releaseSession(tenantId, deviceId, userId, sessionId, preview);
+    }
+
+    private WvpVideoProvider wvp() {
+        VideoProvider provider = providers.get(DEFAULT_PROVIDER);
+        if (!(provider instanceof WvpVideoProvider wvp)) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "WVP source catalog is unavailable");
+        return wvp;
     }
 
     private VideoProvider provider(VideoCameraBinding binding) {

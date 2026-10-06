@@ -1,4 +1,5 @@
 import { readDeviceProfile, defaultProfileRule } from './deviceProfilePresentation';
+import { loadMapDeviceProfile } from './loadMapDeviceProfile';
 import {
   getAttributes,
   getAttributesByScope,
@@ -341,10 +342,12 @@ export async function syncDeviceMapPointLocations(
 
 export async function loadDeviceMapPoints(options: DeviceMapPointLoadOptions): Promise<MapPoint[]> {
   const devices = await loadAllDevices(options);
+  const profileCache = new Map();
   const concurrency = options.concurrency || DEFAULT_CONCURRENCY;
 
   const points = await mapWithConcurrency(devices, concurrency, async (device) => {
     try {
+      device = await loadMapDeviceProfile(device, profileCache);
       const state = await loadDeviceState(device);
       const point = toMapPoint(device, state);
       return point ? applyDeviceLocation(point, await getMapDeviceLocation(device.id.id)) : null;

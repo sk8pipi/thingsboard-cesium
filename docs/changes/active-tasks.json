@@ -1,26 +1,39 @@
 {
-  "schemaVersion": 1,
   "tasks": [
     {
-      "taskId": "map-widget-library-unification",
       "status": "待人工提交",
-      "sharedResources": [],
+      "lastUpdated": "2026-10-04",
       "fileScopes": [
-        "frontend/src/views/tb/map/MapWidgetEditor.vue",
-        "frontend/src/views/tb/map/SensorPopupWidgetEditor.vue",
-        "frontend/src/views/tb/map/components/MapWidgetLibrary.vue",
-        "frontend/src/views/tb/map/widgetLibrary/widgetLibraryPreview.ts",
+        "backend/common/data",
+        "backend/dao",
+        "backend/application",
+        "frontend/src/api/tb",
+        "frontend/src/views/tb/device",
+        "frontend/src/views/tb/deviceProfile",
+        "frontend/src/views/tb/map",
         "frontend/tests",
-        "docs/ai/vue-widget-library-architecture.md",
-        "docs/changes/map-widget-library-unification",
-        "docs/changes/active-tasks.json"
+        "docs/ai/video-platform-architecture.md",
+        "docs/ai/map-device-profile-architecture.md",
+        "docs/api/video-api.md",
+        "docs/changes/monitor-video-binding",
+        "docs/changes/active-tasks.json",
+        "docs/changes/map-widget-library-unification/delivery.md",
+        ".env.video.example",
+        "backend/common/dao-api",
+        "scripts/start-thingsboard-video-local.ps1",
+        "video-platform/manage-video-platform.ps1",
+        "scripts/test-video-platform-readiness.ps1",
+        "video-platform/simulation",
+        "docs/ai/multi-camera-video-onboarding.md"
       ],
+      "taskId": "monitor-video-binding",
+      "name": "管理员监控视频绑定",
       "owner": "主 Agent",
-      "taskDirectory": "docs/changes/map-widget-library-unification",
-      "lastUpdated": "2026-09-28",
+      "taskDirectory": "docs/changes/monitor-video-binding",
       "worktree": ".",
-      "name": "大屏与点位详情共用部件库"
+      "sharedResources": []
     }
   ],
-  "updatedAt": "2026-09-28"
+  "schemaVersion": 1,
+  "updatedAt": "2026-10-04"
 }

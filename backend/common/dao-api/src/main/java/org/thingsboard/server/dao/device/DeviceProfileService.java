@@ -54,6 +54,8 @@ public interface DeviceProfileService extends EntityDaoService {
 
     DeviceProfile createDefaultDeviceProfile(TenantId tenantId);
 
+    DeviceProfile ensureMonitorDeviceProfile(TenantId tenantId);
+
     DeviceProfile findDefaultDeviceProfile(TenantId tenantId);
 
     DeviceProfileInfo findDefaultDeviceProfileInfo(TenantId tenantId);

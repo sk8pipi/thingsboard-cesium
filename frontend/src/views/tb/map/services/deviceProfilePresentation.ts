@@ -11,6 +11,7 @@ export interface DeviceProfileMetadata {
   deviceProfileId: string;
   deviceProfileName: string;
   deviceProfileImage?: string;
+  deviceProfileSystemType?: 'MONITOR';
 }
 export interface DeviceProfileRule extends SensorPointStyleOverride {
   profileName?: string;
@@ -35,6 +36,7 @@ export function readDeviceProfile(source?: any, fallback?: any): DeviceProfileMe
       deviceProfileId: id,
       deviceProfileName: text(current?.deviceProfileName),
       deviceProfileImage: text(current?.deviceProfileImage) || undefined,
+      ...(current?.deviceProfileSystemType === 'MONITOR' ? { deviceProfileSystemType: 'MONITOR' as const } : {}),
     };
   if (fallback) return readDeviceProfile(fallback);
   return {
@@ -54,10 +56,11 @@ export function profileLabel(source?: any, fallback?: any) {
 
 export function defaultProfileRule(profile: DeviceProfileMetadata): DeviceProfileRule {
   const name = profile.deviceProfileName.toLowerCase();
+  const camera = profile.deviceProfileSystemType === 'MONITOR' || name === 'camera';
   return {
     profileName: profile.deviceProfileName,
-    preset: name === 'camera' ? 'camera' : normalizeSensorType(name),
-    pointKind: name === 'camera' ? 'camera' : 'sensor',
+    preset: camera ? 'camera' : normalizeSensorType(name),
+    pointKind: camera ? 'camera' : 'sensor',
   };
 }
 
@@ -68,7 +71,11 @@ export function resolveProfileRule(profile: DeviceProfileMetadata, rules: Device
 export function hydrateProfilePoint<T extends MapPoint>(point: T, runtime?: any, rules: DeviceProfileRules = {}): T {
   const profile = readDeviceProfile(runtime, point);
   const rule = resolveProfileRule(profile, rules);
-  const { entityMetadata: _oldMetadata, ...snapshot } = point as T & { entityMetadata?: unknown };
+  const {
+    entityMetadata: _oldMetadata,
+    deviceProfileSystemType: _oldRole,
+    ...snapshot
+  } = point as T & { entityMetadata?: unknown };
   return { ...snapshot, ...profile, type: profile.deviceProfileId ? rule.pointKind : point.type } as T;
 }
 
@@ -115,7 +122,7 @@ export function migrateProfileRules(
     rules[profile.deviceProfileId] = defaultProfileRule(profile);
     const oldKey =
       resolveSensorDeviceType(runtimes[point.entityId]) ||
-      resolveSensorDeviceType(point) ||
+      resolveSensorDeviceType(point as MapPoint & { deviceType?: unknown }) ||
       text((point as any).sensorType) ||
       '__unknown_device_type__';
     const style = legacy[oldKey] || (oldKey === '__unknown_device_type__' ? legacy.__unset_deviceType : undefined);

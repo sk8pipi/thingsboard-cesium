@@ -1,5 +1,12 @@
 <template>
-  <BasicDrawer v-bind="$attrs" :showFooter="false" @register="registerDrawer" width="60%">
+  <BasicDrawer
+    v-bind="$attrs"
+    :showFooter="false"
+    :close-func="canLeaveVideo"
+    @open-change="onDrawerOpenChange"
+    @register="registerDrawer"
+    width="60%"
+  >
     <template #title>
       <div class="flex items-center space-x-4">
         <Icon :icon="getTitle.icon" :size="24" />
@@ -10,7 +17,7 @@
       </div>
     </template>
     <template #prependContent>
-      <Tabs v-model:active-key="tabActiveKey" class="tb-detail-menu">
+      <Tabs :active-key="tabActiveKey" class="tb-detail-menu" @change="changeTab">
         <TabPane v-for="tab in tabList" :key="tab.key">
           <template #tab>
             <Icon :icon="tab.icon" :size="16" />
@@ -78,6 +85,13 @@
       :entityId="record?.id?.id"
     />
 
+    <VideoBinding
+      v-if="drawerOpen && isMonitor && tabActiveKey === 'VIDEO_BINDING'"
+      ref="videoBinding"
+      :key="record.id.id"
+      :device-id="record.id.id"
+    />
+
     <Telemetry
       v-if="tabActiveKey == DetailTabItemEnum.TELEMETRY.key"
       :entityType="EntityType.DEVICE"
@@ -116,7 +130,7 @@
   </BasicDrawer>
 </template>
 <script lang="ts" setup name="ViewsTbDeviceDetail">
-  import { ref, unref, computed } from 'vue';
+  import { ref, unref, computed, onBeforeUnmount } from 'vue';
   import { useI18n } from '/@/hooks/web/useI18n';
   import { useMessage } from '/@/hooks/web/useMessage';
   import { router } from '/@/router';
@@ -140,6 +154,8 @@
   import RPC from '/@/views/tb/device/rpcSend.vue';
   import { EntityType } from '/@/enums/entityTypeEnum';
   import { DetailTabItemEnum } from '/@/enums/detailTabEnum';
+  import { getDeviceProfileById } from '/@/api/tb/deviceProfile';
+  import VideoBinding from './VideoBinding.vue';
 
   const userStore = useUserStore();
   const { hasPermission } = usePermission();
@@ -167,7 +183,7 @@
 
   const tabActiveKey = ref<string>(DetailTabItemEnum.DETAIL.key);
 
-  const tabList = hasPermission(Authority.TENANT_ADMIN)
+  const baseTabs = hasPermission(Authority.TENANT_ADMIN)
     ? [
         DetailTabItemEnum.DETAIL,
         DetailTabItemEnum.TELEMETRY,
@@ -187,6 +203,31 @@
         DetailTabItemEnum.EVENT,
         DetailTabItemEnum.RELATION,
       ];
+  const isMonitor = ref(false);
+  const drawerOpen = ref(false);
+  let detailGeneration = 0;
+  function onDrawerOpenChange(open: boolean) {
+    drawerOpen.value = open;
+    if (!open) detailGeneration++;
+  }
+  onBeforeUnmount(() => detailGeneration++);
+  const videoBinding = ref<InstanceType<typeof VideoBinding>>();
+  const tabList = computed(() =>
+    isMonitor.value && hasPermission(Authority.TENANT_ADMIN)
+      ? [
+          baseTabs[0],
+          { key: 'VIDEO_BINDING', label: '视频绑定', icon: 'ant-design:video-camera-outlined' },
+          ...baseTabs.slice(1),
+        ]
+      : baseTabs,
+  );
+  async function canLeaveVideo() {
+    return (await videoBinding.value?.canLeave()) ?? true;
+  }
+  async function changeTab(key: string | number) {
+    if (key === tabActiveKey.value || !(await canLeaveVideo())) return;
+    tabActiveKey.value = String(key);
+  }
   const descSchema: DescItem[] = [
     {
       label: t('tb.device.table.name'),
@@ -227,23 +268,38 @@
   });
 
   const [registerDrawer, { setDrawerProps, closeDrawer }] = useDrawerInner(async (data) => {
+    const ticket = ++detailGeneration;
+    const deviceId = data.id.id;
+    if (!(await canLeaveVideo()) || ticket !== detailGeneration) return;
     try {
       setDrawerProps({ loading: true });
       await clear();
-      record.value = await getDeviceInfoById(data.id.id);
-      credentials.value = await getDeviceCredentialsByDeviceId(data.id.id);
+      if (ticket !== detailGeneration) return;
+      const device = await getDeviceInfoById(deviceId);
+      if (ticket !== detailGeneration) return;
+      record.value = device;
+      if (hasPermission(Authority.TENANT_ADMIN) && device.deviceProfileId?.id) {
+        const profile = await getDeviceProfileById(device.deviceProfileId.id);
+        if (ticket !== detailGeneration) return;
+        isMonitor.value = profile.profileData?.systemType === 'MONITOR';
+      }
+      const deviceCredentials = await getDeviceCredentialsByDeviceId(deviceId);
+      if (ticket !== detailGeneration) return;
+      credentials.value = deviceCredentials;
       setDescProps({ data: record.value });
     } catch (error: any) {
+      if (ticket !== detailGeneration) return;
       if (error.message) {
         showMessage(error.message, 'error');
       }
       console.log('error', error);
     } finally {
-      setDrawerProps({ loading: false });
+      if (ticket === detailGeneration) setDrawerProps({ loading: false });
     }
   });
 
   async function clear() {
+    isMonitor.value = false;
     tabActiveKey.value = 'DETAIL';
     record.value = {} as DeviceInfo;
     credentials.value = {} as DeviceCredentials;

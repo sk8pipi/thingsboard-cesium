@@ -1,5 +1,11 @@
 <template>
   <div class="device-profile-list">
+    <a-alert
+      v-if="monitorConflict"
+      type="warning"
+      show-icon
+      message="已有普通设备配置名为 monitor。请先找到并重命名该配置，再刷新列表；系统不会接管已有配置或迁移设备。"
+    />
     <BasicTable @register="registerTable">
       <template #headerTop>
         <div class="text-lg font-bold my-2">
@@ -27,6 +33,9 @@
       <template #firstColumn="{ record }">
         <a @click="handleDetail({ id: record.id })" :title="record.name">
           {{ record.name }}
+          <span v-if="record.profileData?.systemType === 'MONITOR'" class="ml-2 text-xs text-gray-500"
+            >系统监控配置</span
+          >
         </a>
       </template>
       <template #default="{ record }">
@@ -43,15 +52,20 @@
   });
 </script>
 <script lang="ts" setup>
-  import { defineComponent, reactive } from 'vue';
+  import { defineComponent, reactive, ref } from 'vue';
   import { useI18n } from '/@/hooks/web/useI18n';
   import { useModal } from '/@/components/Modal';
   import { useDrawer } from '/@/components/Drawer';
   import { BasicTable, BasicColumn, useTable } from '/@/components/Table';
   import { useMessage } from '/@/hooks/web/useMessage';
   import { Icon } from '/@/components/Icon';
-  import { Checkbox } from 'ant-design-vue';
-  import { deviceProfileList, deleteDeviceProfile, setDefaultDeviceProfile } from '/@/api/tb/deviceProfile';
+  import { Alert as AAlert, Checkbox } from 'ant-design-vue';
+  import {
+    deviceProfileList,
+    deleteDeviceProfile,
+    setDefaultDeviceProfile,
+    getMonitorProfileStatus,
+  } from '/@/api/tb/deviceProfile';
   import InputForm from './form.vue';
   import DetailDrawer from './detail.vue';
   import { TRANSPORT_TYPE_OPTIONS } from '/@/enums/deviceEnum';
@@ -67,6 +81,7 @@
   const searchParam = reactive({
     textSearch: '',
   });
+  const monitorConflict = ref(false);
   const tableColumns: BasicColumn[] = [
     {
       title: t('tb.deviceProfile.table.name'),
@@ -127,14 +142,14 @@
       {
         icon: 'ant-design:flag-outlined',
         title: t('tb.deviceProfile.action.setDefault'),
-        disabled: record.default == true,
+        disabled: record.default == true || record.profileData?.systemType === 'MONITOR',
         onClick: handleSetDefault.bind(this, { ...record }),
       },
       {
         icon: 'ant-design:delete-outlined',
         color: 'error',
         title: t('tb.deviceProfile.action.delete'),
-        disabled: record.default == true,
+        disabled: record.default == true || record.profileData?.systemType === 'MONITOR',
         onClick: handleDelete.bind(this, { ...record }),
       },
     ],
@@ -144,7 +159,11 @@
   const [registerDrawer, { openDrawer }] = useDrawer();
   const [registerTable, { reload }] = useTable({
     rowKey: (record) => record.id.id,
-    api: deviceProfileList,
+    api: async (params) => {
+      const status = await getMonitorProfileStatus();
+      monitorConflict.value = status.state === 'NAME_CONFLICT';
+      return deviceProfileList(params);
+    },
     beforeFetch: wrapFetchParams,
     defSort: { sortProperty: 'createdTime', sortOrder: 'DESC' },
     columns: tableColumns,

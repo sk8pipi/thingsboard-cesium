@@ -49,11 +49,53 @@ function Invoke-VideoCompose {
   }
 }
 
+function Test-WvpApiReady {
+  # A protected API must answer with JSON/401 without credentials. A static homepage
+  # can return 200 even when the WVP Java process has failed during Redis startup.
+  $apiUri = "http://127.0.0.1:18080/api/proxy/list?page=1&count=1"
+  try {
+    $apiResponse = Invoke-WebRequest -UseBasicParsing -Uri $apiUri -TimeoutSec 5 -ErrorAction Stop
+  }
+  catch {
+    if ($null -eq $_.Exception.PSObject.Properties['Response']) {
+      return $false
+    }
+    $apiResponse = $_.Exception.Response
+    if ($null -eq $apiResponse) {
+      return $false
+    }
+  }
+  try {
+    $contentType = $apiResponse.Headers['Content-Type']
+    if ($null -eq $contentType -and $null -ne $apiResponse.PSObject.Properties['Content']) {
+      # PowerShell 7 uses HttpResponseMessage for HTTP failures.
+      $contentType = [string]$apiResponse.Content.Headers.ContentType
+    }
+    return ([int]$apiResponse.StatusCode -eq 401 -and [string]$contentType -like 'application/json*')
+  }
+  finally {
+    if ($apiResponse -is [System.IDisposable]) { $apiResponse.Dispose() }
+  }
+}
+
+function Wait-WvpApiReady {
+  param([int]$Attempts = 30, [int]$IntervalSeconds = 2)
+  for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+    if (Test-WvpApiReady) {
+      Write-Host "WVP API is reachable and requires authentication (JSON HTTP 401)."
+      return
+    }
+    if ($attempt -lt $Attempts) { Start-Sleep -Seconds $IntervalSeconds }
+  }
+  throw 'WVP API is not ready. A running container or HTTP 200 homepage is insufficient. Check Redis health and WVP startup before retrying.'
+}
+
 switch ($Action) {
   "start" {
     Ensure-VideoIotNetwork
     Invoke-VideoCompose @("config", "--quiet")
     Invoke-VideoCompose @("up", "-d", "--no-build")
+    Wait-WvpApiReady
     Invoke-VideoCompose @("ps")
   }
   "stop" {
@@ -63,6 +105,7 @@ switch ($Action) {
     Ensure-VideoIotNetwork
     Invoke-VideoCompose @("config", "--quiet")
     Invoke-VideoCompose @("up", "-d", "--no-build", "--force-recreate")
+    Wait-WvpApiReady
     Invoke-VideoCompose @("ps")
   }
   "status" {
@@ -73,6 +116,7 @@ switch ($Action) {
   }
   "validate" {
     Invoke-VideoCompose @("config", "--quiet")
+    Wait-WvpApiReady -Attempts 1
     $response = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:18080/" -TimeoutSec 10
     if ($response.StatusCode -ne 200) {
       throw "WVP returned HTTP $($response.StatusCode)."

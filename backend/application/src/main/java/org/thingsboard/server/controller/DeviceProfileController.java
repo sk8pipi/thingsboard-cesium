@@ -242,6 +242,7 @@ public class DeviceProfileController extends BaseController {
             @Parameter(description = SORT_ORDER_DESCRIPTION, schema = @Schema(allowableValues = {"ASC", "DESC"}))
             @RequestParam(required = false) String sortOrder) throws ThingsboardException {
         PageLink pageLink = createPageLink(pageSize, page, textSearch, sortProperty, sortOrder);
+        initializeMonitorIfAvailable();
         return checkNotNull(deviceProfileService.findDeviceProfiles(getTenantId(), pageLink));
     }
 
@@ -265,6 +266,7 @@ public class DeviceProfileController extends BaseController {
             @Parameter(description = "Type of the transport", schema = @Schema(allowableValues = {"DEFAULT", "MQTT", "COAP", "LWM2M", "SNMP"}))
             @RequestParam(required = false) String transportType) throws ThingsboardException {
         PageLink pageLink = createPageLink(pageSize, page, textSearch, sortProperty, sortOrder);
+        if (getCurrentUser().isTenantAdmin()) initializeMonitorIfAvailable();
         return checkNotNull(deviceProfileService.findDeviceProfileInfos(getTenantId(), pageLink, transportType));
     }
 
@@ -280,6 +282,26 @@ public class DeviceProfileController extends BaseController {
         SecurityUser user = getCurrentUser();
         TenantId tenantId = user.getTenantId();
         return checkNotNull(deviceProfileService.findDeviceProfileNamesByTenantId(tenantId, activeOnly));
+    }
+
+    @PreAuthorize("hasAuthority('TENANT_ADMIN')")
+    @RequestMapping(value = "/deviceProfile/monitor-status", method = RequestMethod.GET)
+    @ResponseBody
+    public java.util.Map<String, String> getMonitorProfileStatus() throws ThingsboardException {
+        DeviceProfile existing = deviceProfileService.findDeviceProfileByName(getTenantId(), "monitor", false);
+        if (existing != null && !org.thingsboard.server.common.data.device.profile.MonitorDeviceProfile.isMonitor(existing)) {
+            return java.util.Map.of("state", "NAME_CONFLICT");
+        }
+        DeviceProfile monitor = deviceProfileService.ensureMonitorDeviceProfile(getTenantId());
+        return java.util.Map.of("state", "READY", "deviceProfileId", monitor.getId().getId().toString());
+    }
+
+    private void initializeMonitorIfAvailable() throws ThingsboardException {
+        DeviceProfile existing = deviceProfileService.findDeviceProfileByName(getTenantId(), "monitor", false);
+        // Keep the profile directory usable so administrators can rename a conflicting ordinary profile.
+        if (existing == null || org.thingsboard.server.common.data.device.profile.MonitorDeviceProfile.isMonitor(existing)) {
+            deviceProfileService.ensureMonitorDeviceProfile(getTenantId());
+        }
     }
 
     @ApiOperation(value = "Get Device Profile Infos By Ids (getDeviceProfilesByIds)",

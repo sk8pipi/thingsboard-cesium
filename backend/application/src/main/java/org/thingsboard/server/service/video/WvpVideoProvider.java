@@ -160,6 +160,64 @@ public class WvpVideoProvider implements VideoProvider {
                 flvUrl(binding.streamApp(), binding.streamId()));
     }
 
+    public VideoSourcePage listSources(int page, int pageSize, String query) {
+        ensureEnabled();
+        if (page < 0 || pageSize < 1 || pageSize > 100 || (query != null && query.length() > 255)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid source pagination or search");
+        }
+        JsonNode result = authenticatedGet("/api/proxy/list", Map.of("page", page + 1, "count", pageSize, "query", query == null ? "" : query.trim()));
+        if (!result.path("list").isArray()) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid WVP source catalog response");
+        List<VideoSource> sources = new ArrayList<>();
+        for (JsonNode item : result.path("list")) {
+            if (item.path("id").asInt() > 0
+                    && safeRouteSegment(item.path("app").asText(""))
+                    && safeRouteSegment(item.path("stream").asText(""))) {
+                sources.add(source(item));
+            }
+        }
+        long total = result.path("total").asLong(sources.size());
+        return new VideoSourcePage(sources, total, result.path("hasNextPage").asBoolean((long) (page + 1) * pageSize < total));
+    }
+
+    public VideoSource resolveSource(VideoSourceRequest request) {
+        ensureEnabled();
+        if (request == null || request.sourceId() == null || request.sourceId() <= 0
+                || !safeRouteSegment(request.app()) || !safeRouteSegment(request.stream())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid video source identity");
+        }
+        JsonNode item = authenticatedGet("/api/proxy/one", Map.of("app", request.app(), "stream", request.stream()));
+        if (item.path("id").asInt() != request.sourceId()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Video source changed or no longer exists; refresh the catalog");
+        }
+        VideoSource source = source(item);
+        if (!request.app().equals(source.app()) || !request.stream().equals(source.stream())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Video source identity changed");
+        }
+        return source;
+    }
+
+    public VideoSource currentSource(String app, String stream) {
+        ensureEnabled();
+        JsonNode item = authenticatedGet("/api/proxy/one", Map.of("app", app, "stream", stream));
+        if (item.path("id").asInt() <= 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Video source no longer exists");
+        return source(item);
+    }
+
+    private VideoSource source(JsonNode item) {
+        String app = item.path("app").asText("");
+        String stream = item.path("stream").asText("");
+        if (!safeRouteSegment(app) || !safeRouteSegment(stream)) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Unsupported video source route identity");
+        }
+        String node = textOrDefault(item, "mediaServerId", textOrDefault(item, "relatesMediaServerId", ""));
+        return new VideoSource(item.path("id").asInt(), textOrDefault(item, "gbName", stream), PROVIDER_TYPE,
+                app, stream, node.isBlank() ? null : node, item.path("pulling").asBoolean(false), false, false);
+    }
+
+    private static boolean safeRouteSegment(String value) {
+        return value != null && value.length() <= 255 && value.matches("[A-Za-z0-9_.-]+") && !".".equals(value) && !"..".equals(value);
+    }
+
     @Override
     public VideoPlaybackInfo startPlayback(VideoCameraBinding binding, VideoPlayRequest request) {
         ensureEnabled();

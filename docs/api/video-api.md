@@ -4,7 +4,7 @@
 > 身份主键：ThingsBoard Device UUID  
 > 鉴权方式：ThingsBoard JWT  
 > 浏览器播放协议：HLS  
-> 最后更新：2026-08-09
+> 最后更新：2026-10-02
 
 ## 1. API 的职责
 
@@ -1016,3 +1016,40 @@ VIDEO_HOOK_THINGSBOARD_URL=http://host.docker.internal:8080
 `VIDEO_ZLM_HOOK_TOKEN` 不得与 WVP 密码、ZLMediaKit Secret、ThingsBoard
 JWT 或 Device Token 复用，也不得提交到 Git。WVP 连接/读取超时分别默认
 5 秒和 20 秒；超时或重试失败统一映射为 502，不向调用方返回 WVP 原始错误正文。
+
+## 21. 管理员设备抽屉绑定（2026-09-30）
+
+以下设备接口只允许 TENANT_ADMIN，同时检查租户、Device WRITE 和系统 monitor 配置角色。普通同名配置无资格。预览释放例外：Device READ + 当前用户/设备拥有 PREVIEW lease，确保改配置/解绑后仍可清理。
+
+| 方法 | 路径 | 请求/作用 |
+| --- | --- | --- |
+| GET | /api/video/devices/{deviceId}/video-management | 返回 `{binding:对象或null,source:安全源或null,message:可选}`，源故障不丢弃已存绑定 |
+| GET | /api/video/devices/{deviceId}/sources | page 从0开始、pageSize 1～100（默认20）、textSearch最多255字；返回 `{data,total,hasNext}` |
+| POST | /api/video/devices/{deviceId}/preview | `{sourceId,app,stream}`，返回现有 HLS 播放描述及独立 PREVIEW lease，不保存绑定 |
+| POST | /api/video/devices/{deviceId}/preview/stop | `{sessionId}`，仅释放本人预览，幂等；不释放 LIVE |
+| PUT | /api/video/devices/{deviceId}/video-management | 选择源并原子保存，见下文 |
+| DELETE | /api/video/devices/{deviceId}/video-management | 查询参数 expectedBindingId 与 expectedUpdatedTime；原子解绑 |
+
+安全候选源仅有 `sourceId,name,provider,app,stream,mediaServerId?,online,occupied,boundToCurrentDevice`；`online` 是上游 pulling 运行状态，不承诺画面/编码可用。占用不返回其他租户/设备标识。离线无固定节点时 mediaServerId 可以为空。只支持当前 WVP StreamProxy，不返回直接 GB 通道；不返回上游 URL/凭证。
+
+保存请求：
+
+```json
+{"sourceId":7,"app":"live","stream":"gate-001","expectedUpdatedTime":0,"expectedBindingId":null}
+```
+
+已有绑定时两个 expected 字段必须使用上次 GET binding 的 id/updatedTime。后端重新验证源代理 ID 和 app/stream、解析节点、校验占用和版本；首次 cameraCode 取设备 name，后续保留已存编号。返回原 VideoCameraBinding。旧 PUT binding 保留兼容并校验源存在及占用，仍要求 TENANT_ADMIN 和 Device WRITE；旧接口无版本参数，不能代替新管理接口的并发保护。
+
+2026-10-02 用户批准当前 WVP StreamProxy 目录暂时向租户管理员共享。`VIDEO_WVP_OWNER_TENANT_ID` 不再参与目录、预览、新管理保存或旧 WVP PUT 授权，不填写或保留旧值均不因此返回503/403。完整安全目录包含在线、离线和已占用记录，仍分页搜索；占用源可以看到但不能由另一个设备预览或再次绑定。设备租户/WRITE 权限、系统 monitor 资格及 TENANT_ADMIN 限制不变，普通客户用户不能管理配对。已有绑定播放仍沿用 Device READ；解绑不要求上游在线。新 monitor 创建和配置冲突状态可从 TENANT_ADMIN `GET /api/deviceProfile/monitor-status` 获取 `{state:"READY",deviceProfileId}` 或 `{state:"NAME_CONFLICT"}`，同名普通配置目录保持可编辑。新租户和旧租户管理员配置目录读取会幂等初始化。
+
+共享目录意味着不同租户管理员可试播并绑定当前目录未占用源；本阶段没有源分区权限或系统设置页面。不包含直接 GB 通道或仅 ZLM 登记源。WVP 未启用/必要登录配置缺失仍为503，上游失败为502，无 Device 权限为403，源不存在为404，源版本/占用冲突为409。失败不得当作成功空目录。无需数据库迁移；已有绑定和响应字段保留。仅回退此调整会恢复旧 owner 检查，平台维护者须提前核实归属，未配置则拒绝目录；不自动清理已保存映射。解绑成功后前端重置搜索/分页并重新读取源目录。
+
+预览最多180秒，前端实际播放加载画面后人工确认，离开/切源/卸载/到期均释放；迟到结果释放。管理变更会失效该设备 LIVE lease，保留独立 PREVIEW，多个观看者按源共享流。正式 `POST /cameras/{deviceId}/stop` 指定 sessionId 时根据原 lease 定位，即使绑定已经变更或删除仍可释放；不同用户/设备或 PREVIEW purpose 返回403，已释放/过期 lease 幂等返回离线。
+
+2026-10-03 修复说明（接口字段不变）：`occupied` 仅来自其他真实设备的绑定，且绑定租户必须与该设备当前租户一致，不由 `online`、readerCount 或会话数量决定。失效历史映射不占用，真实禁用绑定及其他租户绑定继续占用。管理页只通过既有 `GET /api/video/cameras` 显示当前用户有权读取的占用设备编号/UUID，无法读取的设备不披露。
+
+解绑后新 LIVE 请求返回404；服务会再次读取绑定，旧绑定快照也不能启动播放。地图已打开播放器每10秒轮询状态；401/403/404/409或返回的 provider/app/stream 与起播响应不符时，销毁播放器、清空媒体源、取消旧异步结果并释放 LIVE。2026-10-04起后台查询只做绑定校验，不刷新“媒体状态与截图”展示；普通502/网络故障保持面板原样，不推断解绑。用户手动点击“刷新状态”才更新面板与上次查询时间，手动失败才显示查询错误；截图仅由“刷新截图”触发。后台与手动请求独立防重和取消。重新绑定后需重新打开点位取得新会话；此行为受网络及轮询延迟影响，不等于公共媒体 URL 已实现 Ticket 撤销。
+
+新增409原因：绑定版本变化、源被其他设备占用、代理删除/重建或设备不属于系统 monitor。刷新读取后由管理员重新选择，禁止自动覆盖。当前只支持单应用进程会话、单 WVP owner；共享多租户源分区/媒体 Ticket/真实 GB 直播是后续独立工作。
+
+2026-10-02 修复约定：管理页“试播当前源”调用已有 `/cameras/{deviceId}/play`，释放对应 LIVE sessionId；不要求目录可读。“预览所选源”仍使用独立 PREVIEW 接口。抽屉前端限制两种试播最多180秒，不能交叉释放用途；LIVE 后端 TTL 沿用直播配置（默认900秒），PREVIEW 后端 TTL 最大180秒。同源重新保存保留已存 providerDeviceId/providerChannelId，换源才清空。目录过滤不能安全路由的单条源，保留上游 total/hasNext，实际页内源数量可能少于 pageSize。DELETE 的 expected 字段必须位于 URL 查询参数，不能放入请求体。

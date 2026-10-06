@@ -185,7 +185,8 @@ async function resolveCanonicalCameraEntityId(entityId: string, identityCandidat
     } catch (error: any) {
       sourceDeviceStatus = Number(error?.response?.status || error?.status || 0);
     }
-    if (sourceDeviceStatus === 200) return entityId;
+    // A timeout or server error is not evidence that the original device disappeared.
+    if (sourceDeviceStatus !== 403 && sourceDeviceStatus !== 404) return entityId;
 
     const identities = new Set(identityCandidates.flatMap(getCameraIdentityVariants));
     const matchedDeviceIds = Array.from(
@@ -275,6 +276,7 @@ export async function loadCameraRuntimeInfo(
   const attributeState = attributesToObject(attributesResult.status === 'fulfilled' ? attributesResult.value : []);
   const telemetryState = telemetryToObject(telemetryResult.status === 'fulfilled' ? telemetryResult.value : {});
   const playback = playbackResult.status === 'fulfilled' ? playbackResult.value : null;
+  const playbackHttpStatus = playbackResult.status === 'rejected' ? Number(playbackResult.reason?.response?.status) : 0;
 
   const playbackUrl = playback?.url;
   const deviceActive = typeof device?.active === 'boolean' ? device.active : undefined;
@@ -327,6 +329,15 @@ export async function loadCameraRuntimeInfo(
     playbackExpiresAt: playback?.expiresAt,
     playbackStatus: playback?.status || (playbackResult.status === 'rejected' ? 'failed' : undefined),
     playbackProtocol: playback?.protocol === 'hls' ? 'hls' : undefined,
+    playbackSource: playback ? { provider: playback.provider, app: playback.app, stream: playback.stream } : undefined,
+    playbackError:
+      playbackHttpStatus === 404
+        ? '此设备尚未绑定视频源，或绑定已解除。请在设备管理中重新绑定。'
+        : playbackHttpStatus === 403
+          ? '当前账号无权播放此设备。'
+          : playbackHttpStatus === 409
+            ? '视频绑定已禁用或发生变化，请刷新后重试。'
+            : undefined,
     supportsLive: toBoolean(attributeState.supportsLive),
     supportsPlayback: toBoolean(attributeState.supportsPlayback),
     supportsPtz: toBoolean(attributeState.supportsPtz),
