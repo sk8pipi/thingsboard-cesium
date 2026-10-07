@@ -90,12 +90,36 @@ function Wait-WvpApiReady {
   throw 'WVP API is not ready. A running container or HTTP 200 homepage is insufficient. Check Redis health and WVP startup before retrying.'
 }
 
+function Test-VideoRedisHealthy {
+  $redisContainerIds = @(& docker @composeArguments ps -q redis 2>$null)
+  if ($LASTEXITCODE -ne 0 -or $redisContainerIds.Count -ne 1) { return $false }
+  $redisContainerId = ([string]$redisContainerIds[0]).Trim()
+  if ($redisContainerId -notmatch '^[a-f0-9]{12,64}$') { return $false }
+  $redisHealth = & docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' $redisContainerId 2>$null
+  return ($LASTEXITCODE -eq 0 -and ([string]$redisHealth).Trim() -eq 'healthy')
+}
+
+function Ensure-WvpApiReady {
+  try {
+    Wait-WvpApiReady
+    return
+  }
+  catch {
+    # Docker's automatic restart does not honor Compose dependency health ordering.
+    # Compose up preserves an already-running WVP whose Spring startup failed.
+    if (-not (Test-VideoRedisHealthy)) { throw }
+  }
+  Write-Host 'WVP API is unavailable while Redis is healthy. Restarting only WVP once, then checking the API again.'
+  Invoke-VideoCompose @('restart', 'polaris-wvp')
+  Wait-WvpApiReady
+}
+
 switch ($Action) {
   "start" {
     Ensure-VideoIotNetwork
     Invoke-VideoCompose @("config", "--quiet")
     Invoke-VideoCompose @("up", "-d", "--no-build")
-    Wait-WvpApiReady
+    Ensure-WvpApiReady
     Invoke-VideoCompose @("ps")
   }
   "stop" {
@@ -105,7 +129,7 @@ switch ($Action) {
     Ensure-VideoIotNetwork
     Invoke-VideoCompose @("config", "--quiet")
     Invoke-VideoCompose @("up", "-d", "--no-build", "--force-recreate")
-    Wait-WvpApiReady
+    Ensure-WvpApiReady
     Invoke-VideoCompose @("ps")
   }
   "status" {

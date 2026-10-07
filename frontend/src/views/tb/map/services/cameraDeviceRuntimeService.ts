@@ -284,7 +284,8 @@ export async function loadCameraRuntimeInfo(
   const telemetryActive = toBoolean(telemetryState.active);
   const online = deviceActive === false ? false : (telemetryOnline ?? deviceActive ?? telemetryActive ?? false);
   const telemetryStreamOnline = toBoolean(telemetryState.streamOnline ?? telemetryState.streamAlive);
-  const streamOnline = online === false ? false : (playback?.online ?? telemetryStreamOnline);
+  // Device heartbeats and provider media availability are independent signals.
+  const streamOnline = playback?.online ?? telemetryStreamOnline;
   const motion = toBoolean(telemetryState.motion);
   const motionDetected = toBoolean(telemetryState.motionDetected) ?? motion;
   const configuredRpcTargetDeviceId =

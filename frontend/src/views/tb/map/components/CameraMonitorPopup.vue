@@ -39,7 +39,10 @@
           autoplay
           muted
           playsinline
-          @canplay="playerLoading = false"
+          @canplay="handleCanPlay"
+          @playing="handlePlaying"
+          @pause="handlePause"
+          @waiting="handleWaiting"
           @error="handleVideoError"
         ></video>
 
@@ -127,9 +130,11 @@
   const videoEl = ref<HTMLVideoElement | null>(null);
   const playerLoading = ref(false);
   const playerError = ref('');
+  const playerState = ref<'idle' | 'playing' | 'paused' | 'buffering'>('idle');
   const bindingInvalidation = ref('');
 
   let hls: Hls | null = null;
+  let nativePlaybackActive = false;
   let activeVideoSession: CameraVideoSession | null = null;
 
   const playUrl = computed(() =>
@@ -142,12 +147,24 @@
     () => bindingInvalidation.value || props.runtimeInfo?.playbackError || props.error || playerError.value,
   );
   const onlineLabel = computed(() => (props.runtimeInfo?.online ? '设备在线' : '设备离线'));
-  const streamLabel = computed(() => (props.runtimeInfo?.streamOnline ? '视频流正常' : '视频流离线'));
+  const streamLabel = computed(() => {
+    if (displayMessage.value) return '视频不可用';
+    if (playerState.value === 'playing') return '视频播放中';
+    if (playerState.value === 'paused') return '播放已暂停';
+    if (playerState.value === 'buffering') return '视频缓冲中';
+    if (loadingState.value) return '视频加载中';
+    if (props.runtimeInfo?.streamOnline === true) return '视频流在线';
+    if (props.runtimeInfo?.streamOnline === false) return '视频流离线';
+    return '视频流状态未知';
+  });
   const onlineTagClass = computed(() =>
     props.runtimeInfo?.online ? 'camera-monitor-popup__tag--online' : 'camera-monitor-popup__tag--offline',
   );
   const streamTagClass = computed(() =>
-    props.runtimeInfo?.streamOnline ? 'camera-monitor-popup__tag--online' : 'camera-monitor-popup__tag--warning',
+    !displayMessage.value &&
+    (playerState.value === 'playing' || (playerState.value === 'idle' && props.runtimeInfo?.streamOnline === true))
+      ? 'camera-monitor-popup__tag--online'
+      : 'camera-monitor-popup__tag--warning',
   );
   const bitrateText = computed(() =>
     runtimeHasNumber(props.runtimeInfo?.bitrate) ? `${props.runtimeInfo?.bitrate} kbps` : '-',
@@ -201,6 +218,8 @@
   }
 
   function destroyPlayer() {
+    playerState.value = 'idle';
+    nativePlaybackActive = false;
     playerLoading.value = false;
     playerError.value = '';
 
@@ -267,11 +286,6 @@
       return;
     }
 
-    if (runtimeInfo.streamOnline === false) {
-      playerError.value = '视频流离线';
-      return;
-    }
-
     playerLoading.value = true;
 
     if (preferMonitorPage.value) {
@@ -317,6 +331,7 @@
     }
 
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      nativePlaybackActive = true;
       video.src = playUrl.value;
       playerLoading.value = false;
       await tryPlay(video);
@@ -327,8 +342,40 @@
     playerError.value = '当前浏览器不支持 HLS 播放。';
   }
 
+  function isCurrentVideoEvent(event: Event) {
+    return (
+      props.visible &&
+      !!playUrl.value &&
+      !!(hls || nativePlaybackActive) &&
+      !bindingInvalidation.value &&
+      event.target === videoEl.value
+    );
+  }
+
+  function handleCanPlay(event: Event) {
+    if (isCurrentVideoEvent(event)) playerLoading.value = false;
+  }
+
+  function handlePlaying(event: Event) {
+    if (!isCurrentVideoEvent(event) || !videoEl.value || videoEl.value.readyState < 2) return;
+    playerError.value = '';
+    playerState.value = 'playing';
+    playerLoading.value = false;
+  }
+
+  function handlePause(event: Event) {
+    if (!isCurrentVideoEvent(event) || playerState.value === 'idle') return;
+    playerState.value = 'paused';
+  }
+
+  function handleWaiting(event: Event) {
+    if (!isCurrentVideoEvent(event) || playerError.value || playerState.value === 'idle') return;
+    playerState.value = 'buffering';
+  }
+
   function handleVideoError() {
     if (!props.visible) return;
+    playerState.value = 'idle';
     playerLoading.value = false;
     playerError.value = '视频组件加载实时流失败。';
   }
@@ -356,13 +403,7 @@
 
   watch(
     // Compare playback fields individually: runtime snapshots also change for ordinary telemetry.
-    [
-      () => props.visible,
-      () => props.runtimeInfo?.entityId,
-      () => props.runtimeInfo?.playbackSessionId,
-      playUrl,
-      () => props.runtimeInfo?.streamOnline,
-    ],
+    [() => props.visible, () => props.runtimeInfo?.entityId, () => props.runtimeInfo?.playbackSessionId, playUrl],
     async (_current, _previous, onCleanup) => {
       let cancelled = false;
       onCleanup(() => {

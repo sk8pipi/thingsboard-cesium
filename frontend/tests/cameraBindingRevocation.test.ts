@@ -129,6 +129,7 @@ const popup = mount(
 let cleared = 0;
 let played = 0;
 popup.state.videoEl.value = {
+  readyState: 4,
   pause() {},
   removeAttribute() {
     cleared++;
@@ -145,10 +146,29 @@ firstPlayer.events.manifest();
 assert.equal(played, 1);
 assert.equal(firstPlayer.sources.length, 1);
 
+popupProps.runtimeInfo = { ...popupProps.runtimeInfo, streamOnline: undefined };
+await flush();
+assert.equal(popup.state.streamLabel.value, '视频流状态未知', 'missing media status is not offline');
+const videoEvent = { target: popup.state.videoEl.value };
+popup.state.handlePlaying(videoEvent);
+assert.equal(popup.state.streamLabel.value, '视频播放中', 'actual browser playback determines the badge');
+popup.state.handleWaiting(videoEvent);
+assert.equal(popup.state.streamLabel.value, '视频缓冲中');
+popup.state.handlePlaying(videoEvent);
+popup.state.handlePause(videoEvent);
+assert.equal(popup.state.streamLabel.value, '播放已暂停');
+popup.state.handlePlaying(videoEvent);
+
 const clearsBeforeTelemetry = cleared;
 for (let tick = 0; tick < 6; tick++) {
-  popupProps.runtimeInfo = { ...popupProps.runtimeInfo, fps: 20 + tick, bitrate: 1000 + tick };
+  popupProps.runtimeInfo = {
+    ...popupProps.runtimeInfo,
+    fps: 20 + tick,
+    bitrate: 1000 + tick,
+    streamOnline: [false, true, undefined][tick % 3],
+  };
   await flush();
+  assert.equal(popup.state.streamLabel.value, '视频播放中', 'stale telemetry cannot contradict browser playback');
 }
 assert.equal(players.length, 1, 'periodic runtime object replacement must not recreate the live player');
 assert.equal(firstPlayer.destroyed, false, 'telemetry updates keep the existing HLS instance');
@@ -237,6 +257,9 @@ staleManualStatus.resolve(source);
 await flush();
 assert.equal(ops.state.status.value, null, 'background revocation discards a late manual query');
 assert.match(popup.state.displayMessage.value, /绑定已解除/);
+popup.state.handlePlaying(videoEvent);
+assert.equal(popup.state.streamLabel.value, '视频不可用', 'late native events cannot hide revocation');
+assert.equal(popup.state.playerState.value, 'idle');
 firstPlayer.events.manifest();
 firstPlayer.events.attached();
 assert.equal(played, 1, 'late HLS events cannot restart the revoked player');
@@ -249,12 +272,21 @@ await flush();
 assert.equal(popup.state.playUrl.value, '', 'unrelated telemetry updates cannot restore a revoked URL');
 
 statusResult = async () => source;
-popupProps.runtimeInfo = { ...popupProps.runtimeInfo, playbackSessionId: 'session-two' };
+popupProps.runtimeInfo = { ...popupProps.runtimeInfo, playbackSessionId: 'session-two', streamOnline: false };
 opsProps.playbackSessionId = 'session-two';
 await flush();
 assert.equal(popup.state.bindingInvalidation.value, '');
+assert.equal(popup.state.playerState.value, 'idle', 'a fresh session cannot inherit old playback state');
 assert.equal(timers.size, 1);
 assert.ok(players.length > 1, 'fresh authorized session initializes a new player even for the same URL');
+assert.equal(popup.state.playerError.value, '', 'stale offline telemetry cannot block authorized playback');
+const freshPlayer = players.at(-1)!;
+popup.state.handlePlaying(videoEvent);
+freshPlayer.events.error('error', { fatal: true });
+assert.equal(popup.state.streamLabel.value, '视频不可用', 'fatal HLS errors clear the playback badge');
+assert.equal(popup.state.playerState.value, 'idle');
+popup.state.handlePlaying(videoEvent);
+assert.equal(popup.state.streamLabel.value, '视频不可用', 'late native events cannot hide a destroyed player');
 popup.state.handleBindingInvalidated('old-device', 'stale error');
 assert.equal(popup.state.bindingInvalidation.value, '', 'old device events cannot revoke the current device');
 statusResult = async () => ({ ...source, stream: 'replacement' });
@@ -278,6 +310,7 @@ assert.equal(timers.size, 0);
 
 let deviceStatus = 200;
 let playbackStatus = 404;
+let deviceActive = true;
 const requestedDevices: string[] = [];
 const runtimeService = load(
   '../src/views/tb/map/services/cameraDeviceRuntimeService.ts',
@@ -286,7 +319,7 @@ const runtimeService = load(
     '/@/api/tb/device': {
       getDeviceInfoById: async (id: string) => {
         if (deviceStatus !== 200) throw { response: { status: deviceStatus } };
-        return { id: { id }, name: 'Camera', active: true };
+        return { id: { id }, name: 'Camera', active: deviceActive };
       },
     },
     '/@/api/tb/video': {
@@ -319,6 +352,14 @@ playbackStatus = 200;
 const bound = await runtimeService.loadCameraRuntimeInfo('device', 'Camera');
 assert.equal(bound.playbackSource.stream, 'one');
 assert.equal(bound.playbackError, undefined);
+deviceActive = false;
+const offlineDeviceWithLiveStream = await runtimeService.loadCameraRuntimeInfo('device', 'Camera');
+assert.equal(offlineDeviceWithLiveStream.online, false);
+assert.equal(
+  offlineDeviceWithLiveStream.streamOnline,
+  true,
+  'device heartbeat offline must not override provider media',
+);
 console.log(
-  'camera binding revocation, stale responses, source replacement, reopen and UUID playback regressions passed',
+  'camera playback status, telemetry stability, binding revocation, stale responses and UUID regressions passed',
 );

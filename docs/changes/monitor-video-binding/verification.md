@@ -1,5 +1,24 @@
 # 验证记录
 
+## 2026-10-07 详情角标与播放器周期重建排查
+
+- 代码确认CameraMonitorPopup把undefined streamOnline当成离线，且其变化仍触发initPlayer/destroyPlayer。新增002～020仅上报设备心跳，不上报与用户手动匹配可能错位的流遥测；因此不能把缺失值解释成媒体离线。运行时加载另将设备offline强制覆盖Video API的流online，现按既有独立状态约束修正。
+- 详情角标改为实际播放器事件驱动：playing显示视频播放中、pause暂停、waiting缓冲；无播放事件时区分媒体在线/离线/未知，加载和错误分别展示。移除streamOnline初始化监听与离线起播拦截；绑定失效、UUID/URL/会话变化仍销毁和释放原播放器。手动媒体状态/截图方式不变。
+- 对002的MediaMTX视频包做45秒只读ffprobe：1123个有效PTS，首-1.641878秒、末43.315700秒，跨度44.957578秒，时间戳回退0次，跨越两个20秒片段循环。初次CSV解析遇到附带空列/N/A，未作为证据；最终用JSON并过滤缺失PTS成功。该结果只证明上游时间连续，不能代替用户端HLS currentTime连续性。画面CLIP计时归零来自20秒预编码片段，仍保持原模拟方案。
+- cameraBindingRevocation.test.ts最终退出0，执行实际SFC setup，覆盖未知状态、实际播放/暂停/缓冲、流遥测true/false/undefined翻转时同一HLS实例/不清空video/不释放会话、设备离线但Provider在线、新会话离线旧遥测不阻止起播，以及解绑/致命错误后的迟到事件不恢复播放标签；已有手动查询/后台校验/截图/UUID回归保留通过。修改文件ESLint、治理与diff检查退出0，未扩大为全量类型检查或生产构建。
+- Edge检查连接重试后仍失败，未操作真实页面、绑定或源；本轮无浏览器截图/连续播放现场验收。宿主80及18081端口清单探测超时，未据此修改媒体服务；未读取秘密文件、重启共享服务或执行Git写操作。刷新前端后需现场确认用户播放器底部计时；当前证据不支持宣称所有计时归零已消除。建议提交说明：fix: 根据实际播放显示监控状态并保留播放器。
+
+## 2026-10-07 源目录恢复与启动单次自恢复
+
+- 初始工作树干净，用户提交b72ea97包含此前视频绑定实现。19个新增模拟源及心跳容器运行，后端8080/前端5173监听正常；WVP容器Up，但18978连接失败、18080受保护目录404，运维程序正常登录失败。当前日WVP文件日志有RedisLoadingException及Application run failed；仅抽取异常类别/标记，不输出原日志。Redis当时已healthy，WVP仍保持启动失败状态。
+- 仅docker restart现有polaris-wvp容器后，真实validate退出0：目录API JSON401、首页200。通过Docker注入凭证的只读check对002～020全部返回check-ok，原代理ID2～20仍在，无重新登记或修改源。
+- Edge原设备sim-camera-002抽屉点击刷新源列表后连接错误消失，实际DOM含20条virtual-oilwell-cam源。该设备仍未绑定，001仍显示既有设备占用。证据backend/application/target/video-source-catalog-restored-20261007.jpg。
+- 进一步只预览002：真实浏览器1280×720、readyState4、paused=false、currentTime34.382秒。未勾选确认、未保存绑定；停止预览，通过刷新绑定确认放弃本次选择，草稿清空、现存绑定保持。目录显示未运行表示WVP未拉流，不表示源目录丢失，预览会按需起流。
+- 管理脚本start/restart新增Ensure-WvpApiReady：先保持原有API等待；失败时检查本Compose项目Redis容器健康状态，仅healthy才restart polaris-wvp一次，随后再次等待，仍失败则退出。成功/Redis未就绪/Docker查询失败均不重启；validate仍只读。无需读凭证或改部署拓扑，不重启后端、ZLM或其他模拟器。
+- Windows PowerShell5实际AST加载函数的定向测试退出0，覆盖原JSON401/拒绝连接/HTML/404/重试/截止，以及Redishealthy/starting/unhealthy/空/查询失败、ready不重启、仅重启WVP一次、恢复后再检查和永久故障退出。真实validate再次通过。未故意制造共享Redis故障或完整执行start/restart重建容器；自动恢复写路径使用mock，现场恢复通过相同目标的单次docker restart验证。
+- 没有修改Java/Vue业务代码，因此未重复其单元测试、全量类型检查或生产构建。未修改设备/代理/视频绑定或秘密文件，未执行Git写操作。建议提交说明：fix: Redis就绪后恢复启动失败的WVP。
+
+
 ## 2026-10-04 手动状态/截图与19路模拟准备验收
 
 - CameraVideoOperations打开不自动更新媒体状态或取截图；按钮触发后显示上次查询。播放期后台10秒校验独立运行，既不覆盖展示，也不阻塞手动查询。cameraBindingRevocation回归及ESLint退出0，覆盖后台/手动并发、迟到结果、502静默、404撤销、源更换、新会话、关闭与播放器不重复初始化。

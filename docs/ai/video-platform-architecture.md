@@ -1,7 +1,7 @@
 # 视频平台架构与 AI 实施约束
 
 > 状态：项目级权威架构文档  
-> 最后更新：2026-10-04
+> 最后更新：2026-10-07
 > 适用范围：ThingsBoard、Vue、Cesium、WVP-GB28181-pro、ZLMediaKit、模拟摄像头、Video API、监控页面  
 > 强制要求：任何 AI 在分析或修改视频、摄像头、ThingsBoard 摄像头身份、WVP、
 > ZLMediaKit、Video API、Cesium 摄像头点位或本地视频环境之前，必须完整阅读本文档。
@@ -534,6 +534,8 @@ videoLoss
 
 ### 10.2 目标方案
 
+2026-10-07前端状态显示修正：设备心跳与媒体状态独立，缺失streamOnline表示未知；有效Video API播放会话不因旧遥测离线而被阻止或重建。监控详情角标使用当前播放器playing/pause/waiting事件显示视频播放中/暂停/缓冲，错误或绑定撤销优先；这些只表示当前浏览器播放状态，不写回权威媒体遥测。流状态遥测更新不触发播放器初始化，UUID/URL/会话变化和绑定撤销仍终止旧播放器；媒体状态及截图面板继续由用户手动刷新。
+
 生产环境应使用 ZLMediaKit Hook 和 Video API 维护流状态：
 
 ```mermaid
@@ -730,6 +732,8 @@ http://127.0.0.1/live/virtual-oilwell-cam-001/hls.m3u8
 Compose 已声明 WVP 依赖 Redis healthy；手动 docker start/restart 或容器自动恢复不保证执行 Compose 的依赖等待。Redis加载期间直接启动WVP可能发生RedisLoadingException，并留下容器Up、Java API未监听的状态。恢复时先确认Redis healthy，再重启WVP并验证API；不得因此自动重置凭证、删除卷或修改绑定。当前镜像直接运行Java，仓库内仅探测TCP的旧wvp-entrypoint.sh不在当前执行路径。
 
 本次只加强现有脚本的就绪判定，无接口、权限、数据库或拓扑变更，无需迁移。回退脚本不影响已存设备/源/绑定，但会恢复只凭首页判定的盲点。验收覆盖未认证JSON401、连接拒绝、HTML200/401、404、重试和超时。
+
+2026-10-07再次现场确认Docker自动恢复时WVP初始化因RedisLoadingException失败，容器Up并不意味着API可达。管理脚本start/restart的API等待失败后，仅当本Compose项目Redis健康状态为healthy时重启polaris-wvp一次并再次等待；成功路径不重启，Redis未就绪或Docker查询失败时不恢复，重试仍失败则明确退出。validate保持只读，不自动重启。该处理修复一键启动保留既有失败容器的问题，不改变依赖/凭证/网络/schema；Docker自身自动恢复仍需通过启动脚本完成健康检查，不能宣称仅启动Desktop就一定恢复API。回退管理脚本即可撤销单次恢复行为，数据不变。验收包括ready无操作、Redis健康保护、只重启WVP、一次重试截止及真实目录恢复。
 
 ## 16. 迁移计划
 
