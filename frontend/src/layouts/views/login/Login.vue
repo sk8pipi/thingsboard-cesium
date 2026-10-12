@@ -1,20 +1,40 @@
 <template>
   <AuthenticationLogin
+    v-if="!userStore.pendingMfa"
     :sub-title="'请输入 Thingsboard 账户信息开始进入系统'"
     :form-schema="formSchema"
     :loading="loading"
     @submit="handleLogin"
   >
     <template #third-party-login>
+      <Button
+        v-for="client in oauthClients"
+        :key="client.url"
+        class="my-2 mr-2"
+        :disabled="loading"
+        @click="externalLogin(client.url)"
+        >{{ client.name }}</Button
+      >
       <TechSupport />
     </template>
   </AuthenticationLogin>
+  <TwoFactorChallenge
+    v-else
+    :token="userStore.pendingMfa.token"
+    :scope="userStore.pendingMfa.scope"
+    @complete="completeMfa"
+    @cancel="userStore.pendingMfa = undefined"
+  />
 </template>
 <script lang="ts" setup>
-  import { computed, ref, onMounted, toRaw } from 'vue';
+  import { computed, ref, onMounted, onBeforeUnmount, toRaw } from 'vue';
   import { useUserStore } from '/@/store/modules/user';
   import { AuthenticationLogin } from '/@/components/Authentication';
-  import { message } from 'ant-design-vue';
+  import { Button, message } from 'ant-design-vue';
+  import TwoFactorChallenge from './TwoFactorChallenge.vue';
+  import { getPublicOAuthClients } from '/@/api/tb/oauth2';
+  import { consumeOAuthCallback } from '/@/utils/tb/oauthCallback';
+  import type { AuthPair } from '/@/utils/tb/authFlow';
   import { useI18n } from '/@/hooks/web/useI18n';
   import { useMessage } from '/@/hooks/web/useMessage';
   import TechSupport from './techSupport.vue';
@@ -27,6 +47,32 @@
   const { t } = useI18n();
   const userStore = useUserStore();
   const loading = ref(false);
+  const oauthClients = ref<{ name: string; url: string }[]>([]);
+  let alive = true;
+  onBeforeUnmount(() => {
+    alive = false;
+    userStore.pendingMfa = undefined;
+  });
+  async function completeMfa(pair: AuthPair) {
+    loading.value = true;
+    try {
+      await userStore.completeLogin(pair);
+    } catch {
+      showMessage('登录失败，请返回密码登录重试');
+    } finally {
+      loading.value = false;
+    }
+  }
+  function externalLogin(value: string) {
+    try {
+      const url = new URL(value, window.location.origin);
+      if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
+      url.searchParams.set('prevUri', '/auth/login?oauth2=1');
+      window.location.assign(url.toString());
+    } catch {
+      showMessage('身份源授权地址无效');
+    }
+  }
 
   const formSchema = computed((): FormSchema[] => {
     return [
@@ -55,14 +101,28 @@
 
   onMounted(async () => {
     setTimeout(() => message.destroy());
+    const callback = consumeOAuthCallback();
+    if (callback?.error) showMessage(callback.error);
+    if (callback?.pair) {
+      await completeMfa(callback.pair);
+      return;
+    }
+    getPublicOAuthClients()
+      .then((clients) => {
+        if (alive) oauthClients.value = clients;
+      })
+      .catch(() => {});
+    if (!userStore.getToken || userStore.pendingMfa) return;
+    const epoch = userStore.authEpoch;
+    const token = userStore.getToken;
     try {
       const res = await userInfoApi('none');
+      if (!alive || epoch !== userStore.authEpoch || token !== userStore.getToken) return;
       if (res) {
         // 如果已经登录，根据业务需要，是否自动跳转到系统首页
-        await userStore.afterLoginAction(res, true);
+        await userStore.afterLoginAction(res, true, epoch);
         return;
       }
-      userStore.initPageCache(res);
     } catch (error: any) {
       const err: string = error?.toString?.() ?? '';
       if (error?.code === 'ECONNABORTED' && err.indexOf('timeout of') !== -1) {
@@ -72,11 +132,11 @@
       } else if (error?.code === 'ERR_BAD_RESPONSE') {
         showMessage(t('sys.api.apiRequestFailed'));
       }
-      console.log(error);
     }
   });
 
   async function handleLogin(data: Recordable) {
+    if (loading.value) return;
     try {
       if (!data) return;
       loading.value = true;
@@ -103,7 +163,6 @@
       } else if (error?.code === 'ERR_BAD_RESPONSE') {
         showMessage(t('sys.api.apiRequestFailed'));
       }
-      console.log(error);
     } finally {
       loading.value = false;
     }

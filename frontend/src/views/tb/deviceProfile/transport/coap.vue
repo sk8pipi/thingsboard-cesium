@@ -248,6 +248,7 @@
 </template>
 <script lang="ts" setup name="COAPTransportForm">
   import { ref, reactive } from 'vue';
+  import { cloneDeep } from 'lodash-es';
   import { FormInstance } from 'ant-design-vue/lib/form';
   import { CodeEditor, MODE } from '/@/components/CodeEditor';
   import { CollapseContainer } from '/@/components/Container';
@@ -263,9 +264,9 @@
     type: 'COAP',
     clientSettings: {
       powerMode: 'DRX', // DRX,PSM,E_DRX
-      psmActivityTimer: 10000,
-      edrxCycle: 81000,
-      pagingTransmissionWindow: 10000,
+      psmActivityTimer: 10,
+      edrxCycle: 81,
+      pagingTransmissionWindow: 10,
       psmActivityTimerUnit: 'SECOND',
       edrxCycleUnit: 'SECOND',
       pagingTransmissionWindowUnit: 'SECOND',
@@ -322,9 +323,10 @@
   function handlePayloadTypeChange(payloadType: any) {}
 
   async function setConfigFieldsValue(values: any) {
+    Object.keys(formState).forEach((key) => delete formState[key]);
     clear();
     Object.keys(values).forEach((key) => {
-      formState[key] = values[key];
+      formState[key] = cloneDeep(values[key]);
     });
     if (formState.clientSettings.psmActivityTimer) {
       formState.clientSettings.psmActivityTimerUnit = 'SECOND';
@@ -357,7 +359,11 @@
   }
 
   async function validate() {
-    const data = await formRef.value?.validate();
+    await formRef.value?.validate();
+    return getDraftValue();
+  }
+  function getDraftValue() {
+    const data = cloneDeep(formState);
     if (data && data.clientSettings.psmActivityTimer) {
       data.clientSettings.psmActivityTimer = formatTimer(
         formState.clientSettings.psmActivityTimer,
@@ -376,6 +382,9 @@
         formState.clientSettings.pagingTransmissionWindowUnit,
       );
     }
+    ['psmActivityTimerUnit', 'edrxCycleUnit', 'pagingTransmissionWindowUnit'].forEach(
+      (key) => delete data.clientSettings[key],
+    );
     return data;
   }
 
@@ -401,5 +410,5 @@
     return data;
   }
 
-  defineExpose({ getFieldsValue, validate, resetFields, setFieldsValue: setConfigFieldsValue });
+  defineExpose({ getFieldsValue, getDraftValue, validate, resetFields, setFieldsValue: setConfigFieldsValue });
 </script>

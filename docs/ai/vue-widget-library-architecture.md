@@ -66,6 +66,16 @@ window.calendar 为 version:1 可选字段，提供今天/本周（周一开始�
 
 ## 展示与保存边界
 
+### SCADA 独立编辑页例外（2026-10-11 用户批准）
+
+SCADA 独立页允许在 `sandbox="allow-scripts"`、无同源权限的 iframe 内执行原生渲染/动作函数，复用 SVG.js 并限制 CSP 外部资源与网络。主页面不 eval，不向沙箱传 JWT、Token 或基础设施凭证；消息桥校验来源窗口、随机通道、代次和负载，仅接受当前已配置的声明式动作。编辑预览使用模拟值且禁止后端写入；用户明确启动绑定测试后由主页面验证实体和动作，再调用既有认证遥测/属性/RPC API。
+
+此例外不开放既有 NativeWidgetRenderer 或导入部件脚本。依赖完整仪表盘 state/导航的行为保留原始定义并标明独立宿主不支持。沙箱不能保证终止 CPU 死循环或资源耗尽，风险已获用户确认。
+
+2026-10-12 实施细化：采用双层无同源 iframe；外层只允许本地 Blob 子页，内层禁止网络与子页，阻断导入代码自身 HTTP(S) 导航。关闭 WebRTC/WebTransport/Worker，消息限制64KB、每秒30条，SVG限制2MB。仅本平台固定 `/api/resource/js_module/{tenant|system}/{key}` 的模块文本可由主页面读取，最多16个、每个128KB；函数及模块在内层执行，外部URL禁止。SVG.js、动画、单位、tinycolor2/ColorProcessor、字体与图标从已有依赖/原生资源离线提供，保留许可证。密码属性递归剔除；条件使用原模型，渲染使用内层构造的属性处理器。高级颜色常量边界支持，实体别名/latestKey实时颜色订阅仍需要完整仪表盘宿主，保留配置并明确报错。上述不新增生产依赖、API、权限或部署变更。
+
+不批量迁移资源；显式保存保留未知 SVG 元数据，旧版仍可读取。回退前导出符号备份，恢复前端不撤销已保存资源。验收包括元数据往返、渲染/API 对照、预览禁写、网络/CSP拒绝、消息伪造/重放/迟到拒绝、秘密隔离；真实写入使用测试设备。具体设计与 RIO 见 docs/changes/tb43-daily-management/scada-runtime-design.md 和 DEC-005。
+
 外层 WidgetHost 宿主使用现有 widgetSurface.css 和 WidgetAppearance；Renderer 内部透明，不增加 backdrop-filter。大屏全局玻璃设置优先于单部件设置。点位嵌套容器只保留高光与边框，由弹窗外层执行一次模糊；不改变地图位置、模型锚点或视频业务身份。
 
 大屏仍由原模板显式保存；点位配置先返回编辑草稿，再由既有确认保存流程持久化。普通仪表盘继续写 configuration.__vueWidgets/__vueLayout。资源导入入口仅本地解析与预览，不覆盖后端部件；大屏导入保留原始定义并在添加时重新选择数据。

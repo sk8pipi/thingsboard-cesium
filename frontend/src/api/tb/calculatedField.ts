@@ -3,6 +3,14 @@ import { defHttp } from '/@/utils/http/axios';
 import { EntityType } from '/@/enums/entityTypeEnum';
 import { DebugSettings } from '/#/store';
 import { Scope } from '/@/enums/telemetryEnum';
+export type CalculatedFieldType =
+  | 'SIMPLE'
+  | 'SCRIPT'
+  | 'GEOFENCING'
+  | 'PROPAGATION'
+  | 'RELATED_ENTITIES_AGGREGATION'
+  | 'ENTITY_AGGREGATION'
+  | 'ALARM';
 
 export interface ReferencedEntityKey extends Recordable {
   key: string;
@@ -26,7 +34,7 @@ export interface Output extends Recordable {
 }
 
 export interface CalculatedFieldConfiguration extends Recordable {
-  type: 'SIMPLE' | 'SCRIPT';
+  type: CalculatedFieldType;
   arguments: Map<string, Argument>;
   expression: string;
   output: Output;
@@ -36,7 +44,7 @@ export interface CalculatedFieldConfiguration extends Recordable {
 export interface CalculatedField extends BasicModel<EntityType.CALCULATED_FIELD> {
   tenantId: EntityId<EntityType.TENANT>;
   entityId: EntityId<any>;
-  type: 'SIMPLE' | 'SCRIPT';
+  type: CalculatedFieldType;
   name: string;
   debugSettings: DebugSettings;
   configurationVersion?: number;
@@ -61,6 +69,9 @@ export function getCalculatedFieldByEntityId(entityId: EntityId<any>, params: Ba
     url: `/api/${entityId.entityType}/${entityId.id}/calculatedFields`,
     params,
   });
+}
+export function getCalculatedFields(params: BasicQuery) {
+  return defHttp.get<Page<CalculatedField>>({ url: '/api/calculatedFields', params });
 }
 
 export function deleteCalculatedFieldById(calculatedFieldId: string) {

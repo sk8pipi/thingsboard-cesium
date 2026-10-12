@@ -57,6 +57,16 @@ flowchart LR
 
 ## 4. 变更边界
 
+### OAuth2 的 Vue 开发路由（2026-10-10 已批准）
+
+ThingsBoard OAuth2 客户端、域名、用户映射、授权和 IdP 回调仍由既有 4.3 后端管理；Vue 接收最终 Token 对并完成现有会话。`loginProcessingUrl` 是 IdP→ThingsBoard 的地址，不能指向 Vue 登录页。Vue 使用既有 `prevUri` 选择登录完成页，在创建 Router 前立即移除 URL 中的 Token，再通过后端校验用户身份。
+
+Vite 的 OAuth2 专用代理位于普通 `/api` 之前，转发 `/api/noauth/oauth2Clients`、`/oauth2/authorization/` 和默认 `/login/oauth2/code/` 至现有 localhost:8080，保留浏览器 Host，并根据实际连接覆盖 `x-forwarded-proto` / `x-forwarded-port`，不信任入站同名头。普通 API、WebSocket 和视频代理维持既有行为。后端若自定义回调路径，开发环境的 `VITE_TB_OAUTH2_CALLBACK_PATH` 必须显式匹配；不使用整个 `/login` 代理，以免吞掉 Vue 兼容登录入口。
+
+该代理仅解决开发路由，生产需同源反向代理提供相同认证路径与 Vue SPA 回退；后端 general.baseUrl/prohibitDifferentUrl、域名和身份源回调登记仍按实际访问地址配置，不由前端自动修改。2FA 预认证 Token 仅保留内存，不进入普通/原生会话；API Key 创建密钥仅在创建时展示，普通错误记录只保留 HTTP 状态和去查询参数的路径。
+
+迁移不改变后端 API/schema/权限，不自动启用认证或修改已有配置。回退时恢复前端页面/代理即可，用户显式保存的后端设置不自动撤销。验收要求：专用代理优先级和 Host/协议/端口正确，旧路由保留，URL 凭证及时清除，预认证和完整会话隔离；真实 IdP、邮件、短信需另作环境验收。任务决策与 RIO 记录见 docs/changes/tb43-daily-management/decisions.md 的 DEC-002。
+
 下列变更属于架构或高风险变更，实施前必须经过用户确认并记录 RIO：
 
 - 新增生产依赖或外部服务。

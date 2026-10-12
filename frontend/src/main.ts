@@ -16,8 +16,10 @@ import { isDevMode } from '/@/utils/env';
 // import element-plus  ';
 import ElementPlus from 'element-plus';
 import 'element-plus/dist/index.css';
+import { captureOAuthCallback } from '/@/utils/tb/oauthCallback';
 
 async function bootstrap() {
+  captureOAuthCallback();
   const app = createApp(App).use(ElementPlus);
 
   // Configure store
@@ -34,10 +36,8 @@ async function bootstrap() {
   await setupI18n(app);
 
   // Configure routing
-  setupRouter(app);
-
-  // router-guard
   setupRouterGuard(router);
+  setupRouter(app);
 
   // Register global directive
   setupGlobDirectives(app);

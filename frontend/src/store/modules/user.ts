@@ -1,4 +1,5 @@
 import type { JwtPair, UserInfo } from '/#/store';
+import { authScope, type AuthPair, type MfaScope } from '/@/utils/tb/authFlow';
 import type { ErrorMessageMode } from '/#/axios';
 import { defineStore } from 'pinia';
 import { store } from '/@/store';
@@ -37,6 +38,8 @@ interface UserState {
   systemParams?: SystemParams;
   pageCache: any;
   emitter: Emitter<any>;
+  pendingMfa?: { token: string; scope: MfaScope };
+  authEpoch: number;
 }
 
 export const useUserStore = defineStore('app-user', {
@@ -57,6 +60,7 @@ export const useUserStore = defineStore('app-user', {
     pageCache: {},
     // 全局事件
     emitter: mitt(),
+    authEpoch: 0,
   }),
   getters: {
     getUserInfo(): UserInfo {
@@ -86,6 +90,7 @@ export const useUserStore = defineStore('app-user', {
   },
   actions: {
     setToken(token: JwtPair | undefined) {
+      if (token && authScope(token) !== 'SESSION') throw new Error('二次验证凭证不能建立登录会话');
       this.token = token?.token || undefined;
       this.refreshToken = token?.refreshToken || undefined;
       this.lastUpdateTime = new Date().getTime();
@@ -95,6 +100,12 @@ export const useUserStore = defineStore('app-user', {
     },
 
     setTbNativeSession(token: JwtPair | undefined) {
+      if (!token) {
+        ['jwt_token', 'jwt_token_expiration', 'refresh_token', 'refresh_token_expiration'].forEach((key) =>
+          localStorage.removeItem(key),
+        );
+        return;
+      }
       // 设置thingsboard 平台原生的 token 方便IFRAME 访问
       if (token?.token) {
         localStorage.setItem('jwt_token', token.token);
@@ -127,6 +138,8 @@ export const useUserStore = defineStore('app-user', {
       setAuthCache(AUTHORITY_KEY, authority);
     },
     resetState() {
+      this.authEpoch++;
+      this.pendingMfa = undefined;
       this.userInfo = null;
       this.token = '';
       this.authority = undefined;
@@ -148,17 +161,47 @@ export const useUserStore = defineStore('app-user', {
       },
     ) {
       const { goHome = true, mode, ...loginParams } = params;
+      const current = ++this.authEpoch;
+      this.pendingMfa = undefined;
       const jwtPair = await loginApi(loginParams, mode);
+      if (current !== this.authEpoch) return null;
       if (!jwtPair) {
         throw new Error('Login failed, please try again!');
       }
-      this.setToken(jwtPair);
-      const res = await userInfoApi();
-      await this.afterLoginAction(res, goHome);
-      return res;
+      const scope = authScope(jwtPair);
+      if (scope !== 'SESSION') {
+        this.setToken(undefined);
+        this.setUserInfo(null);
+        this.setAuthority(undefined);
+        this.setSessionTimeout(true);
+        this.pendingMfa = { token: jwtPair.token, scope };
+        return null;
+      }
+      return this.completeLogin(jwtPair, goHome);
+    },
+    async completeLogin(pair: AuthPair, goHome = true) {
+      if (authScope(pair) !== 'SESSION') throw new Error('请先完成二次验证');
+      const current = ++this.authEpoch;
+      this.pendingMfa = undefined;
+      this.setToken(pair as JwtPair);
+      try {
+        const res = await userInfoApi();
+        if (current !== this.authEpoch || this.getToken !== pair.token) return null;
+        await this.afterLoginAction(res, goHome, current);
+        return res;
+      } catch (error) {
+        if (current === this.authEpoch) {
+          this.setToken(undefined);
+          this.setUserInfo(null);
+          this.setSessionTimeout(true);
+        }
+        throw error;
+      }
     },
     // async afterLoginAction(goHome?: boolean): Promise<GetUserInfoModel | null> {
-    async afterLoginAction(res: UserInfo, goHome?: boolean) {
+    async afterLoginAction(res: UserInfo, goHome?: boolean, current?: number) {
+      current ??= this.authEpoch;
+      if (current !== this.authEpoch) return null;
       const permissionStore = usePermissionStore();
       const authorityChanged = Boolean(this.getAuthority && this.getAuthority !== res.authority);
 
@@ -171,13 +214,17 @@ export const useUserStore = defineStore('app-user', {
       this.setUserInfo(res);
       this.initPageCache(res);
       this.setSessionTimeout(false);
-      this.systemParams = await getSystemParams();
+      const systemParams = await getSystemParams();
+      if (current !== this.authEpoch) return null;
+      this.systemParams = systemParams;
       // 设置后端存储的语言语言
       if (res.additionalInfo?.lang) {
         await this.changeUserLocale(res.additionalInfo?.lang);
+        if (current !== this.authEpoch) return null;
       }
       if (!permissionStore.isDynamicAddedRoute) {
         const routes = await permissionStore.buildRoutesAction();
+        if (current !== this.authEpoch) return null;
         routes.forEach((route) => {
           router.addRoute(route as unknown as RouteRecordRaw);
         });
@@ -200,22 +247,28 @@ export const useUserStore = defineStore('app-user', {
       return res || null;
     },
     async loginAsUser(userId: string) {
+      const current = ++this.authEpoch;
+      this.pendingMfa = undefined;
       const systemParams = await this.getSystemParams();
+      if (current !== this.authEpoch) return null;
       if (!systemParams.userTokenAccessEnabled) {
         throw new Error('ThingsBoard 后端未启用用户身份切换功能');
       }
 
       const jwtPair = await getUserToken(userId);
+      if (current !== this.authEpoch) return null;
       this.setToken(jwtPair);
       this.setSessionTimeout(false);
 
       const userInfo = await userInfoApi();
-      await this.afterLoginAction(userInfo, true);
+      if (current !== this.authEpoch) return null;
+      await this.afterLoginAction(userInfo, true, current);
       return userInfo;
     },
     async getUserInfoAction() {
       // ✅ 1) 没 token：直接不请求，避免 /api/auth/user 401
       const token = this.getToken;
+      const current = this.authEpoch;
       if (!token) {
         return null;
       }
@@ -223,19 +276,22 @@ export const useUserStore = defineStore('app-user', {
       try {
         // ✅ 2) 有 token 才请求
         const res = await userInfoApi();
+        if (current !== this.authEpoch || this.getToken !== token) return null;
         this.setUserInfo(res);
         this.initPageCache(res);
         this.setSessionTimeout(false);
         try {
-          this.systemParams = await getSystemParams();
+          const systemParams = await getSystemParams();
+          if (current !== this.authEpoch || this.getToken !== token) return null;
+          this.systemParams = systemParams;
         } catch (error) {
-          console.warn('Failed to load system parameters', error);
+          console.warn('Failed to load system parameters');
         }
         return res;
       } catch (e: any) {
         // ✅ 3) token 过期/无效时：把状态清掉并回登录
         const status = e?.response?.status;
-        if (status === 401) {
+        if (status === 401 && current === this.authEpoch && this.getToken === token) {
           // 不要抛出错误去炸页面
           this.setToken(undefined);
           this.setSessionTimeout(true);
@@ -276,6 +332,8 @@ export const useUserStore = defineStore('app-user', {
      * @description: logout
      */
     async logout(goLogin = false) {
+      const current = ++this.authEpoch;
+      this.pendingMfa = undefined;
       if (this.getToken) {
         try {
           await logoutApi();
@@ -283,6 +341,7 @@ export const useUserStore = defineStore('app-user', {
           console.log('注销Token失败');
         }
       }
+      if (current !== this.authEpoch) return;
       this.setToken(undefined);
       this.setSessionTimeout(true);
       this.setUserInfo(null);

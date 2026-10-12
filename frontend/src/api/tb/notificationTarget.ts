@@ -5,7 +5,10 @@ import { EntityType } from '/@/enums/entityTypeEnum';
 
 export interface NotificationTargetConfig {
   description?: string;
-  type: 'PLATFORM_USERS' | 'SLACK';
+  type: 'PLATFORM_USERS' | 'SLACK' | 'MICROSOFT_TEAMS';
+  webhookUrl?: string;
+  channelName?: string;
+  useOldApi?: boolean;
   // PLATFORM_USERS
   usersFilter?: {
     type:

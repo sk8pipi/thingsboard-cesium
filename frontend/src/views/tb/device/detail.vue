@@ -49,7 +49,7 @@
         >
           <Icon :icon="'ant-design:rollback-outlined'" />{{ t('tb.device.detail.unassignCustomer') }}
         </a-button>
-        <a-button type="primary" @click="handleCredentials">
+        <a-button v-if="!videoDevice" type="primary" @click="handleCredentials">
           <Icon :icon="'ant-design:safety-outlined'" />{{ t('tb.device.detail.manageCredentials') }}
         </a-button>
         <a-button type="primary success" @click="handleEditDevice" v-if="hasPermission(Authority.TENANT_ADMIN)">
@@ -64,11 +64,17 @@
           <Icon :icon="'ant-design:copy-filled'" />
           {{ t('tb.device.detail.copyDeviceId') }}
         </a-button>
-        <a-button @click="handleCopyAccessToken" v-if="credentials.credentialsType == CredentialsType.ACCESS_TOKEN">
+        <a-button
+          @click="handleCopyAccessToken"
+          v-if="!videoDevice && credentials.credentialsType == CredentialsType.ACCESS_TOKEN"
+        >
           <Icon :icon="'ant-design:safety-outlined'" />
           {{ t('tb.device.detail.copyAccessToken') }}
         </a-button>
-        <a-button @click="handleCopyMqttValue" v-if="credentials.credentialsType == CredentialsType.MQTT_BASIC">
+        <a-button
+          @click="handleCopyMqttValue"
+          v-if="!videoDevice && credentials.credentialsType == CredentialsType.MQTT_BASIC"
+        >
           <Icon :icon="'ant-design:safety-outlined'" />
           {{ t('tb.device.detail.copyMqttCredentials') }}
         </a-button>
@@ -80,11 +86,20 @@
       </Description>
     </div>
     <DeviceAPI
-      v-if="tabActiveKey == DetailTabItemEnum.TOPIC.key"
+      v-if="!videoDevice && tabActiveKey == DetailTabItemEnum.TOPIC.key"
       :entityType="EntityType.DEVICE"
       :entityId="record?.id?.id"
     />
 
+    <Connectivity
+      v-if="drawerOpen && !videoDevice && tabActiveKey === 'CONNECTIVITY'"
+      :key="record.id.id"
+      :device-id="record.id.id"
+    />
+    <GatewayChildren
+      v-if="drawerOpen && !videoDevice && tabActiveKey === 'GATEWAY_CHILDREN'"
+      :gateway-id="record.id.id"
+    />
     <VideoBinding
       v-if="drawerOpen && isMonitor && tabActiveKey === 'VIDEO_BINDING'"
       ref="videoBinding"
@@ -103,7 +118,11 @@
       :entityType="EntityType.DEVICE"
       :entityId="record?.id?.id"
     />
-    <RPC v-if="tabActiveKey == DetailTabItemEnum.RPC.key" :entityType="EntityType.DEVICE" :entityId="record?.id?.id" />
+    <RPC
+      v-if="!videoDevice && tabActiveKey == DetailTabItemEnum.RPC.key"
+      :entityType="EntityType.DEVICE"
+      :entityId="record?.id?.id"
+    />
 
     <Alarm
       v-if="tabActiveKey == DetailTabItemEnum.ALARM.key"
@@ -154,8 +173,11 @@
   import RPC from '/@/views/tb/device/rpcSend.vue';
   import { EntityType } from '/@/enums/entityTypeEnum';
   import { DetailTabItemEnum } from '/@/enums/detailTabEnum';
-  import { getDeviceProfileById } from '/@/api/tb/deviceProfile';
+  import { getDeviceProfileById, getDeviceProfileInfoById } from '/@/api/tb/deviceProfile';
   import VideoBinding from './VideoBinding.vue';
+  import Connectivity from './Connectivity.vue';
+  import GatewayChildren from './GatewayChildren.vue';
+  import { isVideoProfile } from '/@/utils/tb/deviceOnboarding';
 
   const userStore = useUserStore();
   const { hasPermission } = usePermission();
@@ -203,6 +225,7 @@
         DetailTabItemEnum.EVENT,
         DetailTabItemEnum.RELATION,
       ];
+  const videoDevice = ref(true);
   const isMonitor = ref(false);
   const drawerOpen = ref(false);
   let detailGeneration = 0;
@@ -217,9 +240,19 @@
       ? [
           baseTabs[0],
           { key: 'VIDEO_BINDING', label: '视频绑定', icon: 'ant-design:video-camera-outlined' },
-          ...baseTabs.slice(1),
+          ...baseTabs
+            .slice(1)
+            .filter((tab) => tab.key !== DetailTabItemEnum.TOPIC.key && tab.key !== DetailTabItemEnum.RPC.key),
         ]
-      : baseTabs,
+      : videoDevice.value
+        ? baseTabs.filter((tab) => tab.key !== DetailTabItemEnum.TOPIC.key && tab.key !== DetailTabItemEnum.RPC.key)
+        : [
+            ...baseTabs,
+            { key: 'CONNECTIVITY', label: '接入与连接检查', icon: 'ant-design:api-outlined' },
+            ...(record.value.additionalInfo?.gateway
+              ? [{ key: 'GATEWAY_CHILDREN', label: '网关子设备', icon: 'ant-design:cluster-outlined' }]
+              : []),
+          ],
   );
   async function canLeaveVideo() {
     return (await videoBinding.value?.canLeave()) ?? true;
@@ -283,7 +316,12 @@
         if (ticket !== detailGeneration) return;
         isMonitor.value = profile.profileData?.systemType === 'MONITOR';
       }
-      const deviceCredentials = await getDeviceCredentialsByDeviceId(deviceId);
+      const safeProfile = await getDeviceProfileInfoById(device.deviceProfileId!.id);
+      if (ticket !== detailGeneration) return;
+      videoDevice.value = isVideoProfile(safeProfile);
+      const deviceCredentials = videoDevice.value
+        ? ({} as DeviceCredentials)
+        : await getDeviceCredentialsByDeviceId(deviceId);
       if (ticket !== detailGeneration) return;
       credentials.value = deviceCredentials;
       setDescProps({ data: record.value });
@@ -292,7 +330,6 @@
       if (error.message) {
         showMessage(error.message, 'error');
       }
-      console.log('error', error);
     } finally {
       if (ticket === detailGeneration) setDrawerProps({ loading: false });
     }
@@ -300,6 +337,7 @@
 
   async function clear() {
     isMonitor.value = false;
+    videoDevice.value = true;
     tabActiveKey.value = 'DETAIL';
     record.value = {} as DeviceInfo;
     credentials.value = {} as DeviceCredentials;

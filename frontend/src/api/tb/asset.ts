@@ -144,4 +144,7 @@ export function unAssignAssetFromEdge(edgeId: string, assetId: string) {
 }
 
 //TODO 没有写
-export function processAssetsBulkImport() {}
+import { bulkImport, type BulkImportRequest } from './bulkImport';
+export function processAssetsBulkImport(data: BulkImportRequest) {
+  return bulkImport('asset', data);
+}

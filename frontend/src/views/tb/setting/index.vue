@@ -56,14 +56,14 @@
             <Icon :icon="'ant-design:verified-outlined'" size="18" />
             {{ t('tb.setting.tabs.twoFactorAuth') }}
           </template>
-          {{ t('tb.setting.tabs.twoFactorAuth') }}
+          <TwoFactorSetting />
         </Tabs.TabPane>
         <Tabs.TabPane key="240">
           <template #tab>
             <Icon :icon="'ant-design:contacts-outlined'" size="18" />
             {{ t('tb.setting.tabs.oauth2') }}
           </template>
-          {{ t('tb.setting.tabs.oauth2') }}
+          <OAuth2Management />
         </Tabs.TabPane>
       </Tabs>
     </div>
@@ -81,6 +81,8 @@
   import QueueList from '../queue/list.vue';
   import SecuritySetting from './securitySetting.vue';
   import JwtSetting from './jwtSetting.vue';
+  import TwoFactorSetting from './TwoFactorSetting.vue';
+  import OAuth2Management from './OAuth2Management.vue';
 
   const { t } = useI18n('tb');
 </script>

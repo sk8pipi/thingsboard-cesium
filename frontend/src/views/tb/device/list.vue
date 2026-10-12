@@ -11,6 +11,8 @@
           <a-button type="primary" @click="handleForm({})" v-show="hasPermission(Authority.TENANT_ADMIN)">
             <Icon icon="i-fluent:add-12-filled" /> {{ t('tb.device.action.add') }}
           </a-button>
+          <a-button v-if="hasPermission(Authority.TENANT_ADMIN)" @click="importOpen = true">CSV 批量导入</a-button>
+          <a-button v-if="hasPermission(Authority.CUSTOMER_USER)" @click="manageAssignment()">认领设备</a-button>
           <a-input
             v-model:value="searchParam.textSearch"
             :placeholder="t('common.search.searchText')"
@@ -40,6 +42,7 @@
         <Checkbox :checked="record.customerIsPublic" />
       </template>
     </BasicTable>
+    <BulkImportModal v-model:open="importOpen" kind="device" @success="handleSuccess" />
     <InputForm @register="registerFormModal" @success="handleSuccess" />
     <DetailDrawer
       @register="registerDetailDrawer"
@@ -51,6 +54,7 @@
       @unAssignFromCustomer="handleUnAssignFromCustomer"
     />
     <AssignCustomer @register="registerAssignCustomerModal" @success="handleSuccess" />
+    <Assignment v-model:open="assignmentOpen" :record="assignmentRecord" @success="handleSuccess" />
     <Credentials @register="registerCredentialsModal" @success="handleSuccess" />
   </div>
 </template>
@@ -77,6 +81,7 @@
     assignDeviceToPublicCustomer,
   } from '/@/api/tb/device';
   import InputForm from './form.vue';
+  import BulkImportModal from '../components/BulkImportModal.vue';
   import DetailDrawer from './detail.vue';
   import AssignCustomer from './assignCustomer.vue';
   import Credentials from './credentials.vue';
@@ -85,6 +90,14 @@
   import { getDeviceProfileInfoList } from '/@/api/tb/deviceProfile';
   import { router } from '/@/router';
 
+  import Assignment from './Assignment.vue';
+  const assignmentOpen = ref(false),
+    assignmentRecord = ref<any>();
+  function manageAssignment(record?: any) {
+    assignmentRecord.value = record;
+    assignmentOpen.value = true;
+  }
+  const importOpen = ref(false);
   const userStore = useUserStore();
 
   const { t } = useI18n('tb');
@@ -179,6 +192,7 @@
   const actionColumn: BasicColumn = {
     width: 160,
     actions: (record: Recordable) => [
+      { icon: 'ant-design:swap-outlined', title: '认领 / 归属 / 边缘管理', onClick: () => manageAssignment(record) },
       {
         icon: 'ant-design:share-alt-outlined',
         title: t('tb.device.action.setPublic'),

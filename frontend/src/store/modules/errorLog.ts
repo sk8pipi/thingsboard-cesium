@@ -1,4 +1,5 @@
 import type { ErrorLogInfo } from '/#/store';
+import { safeAjaxError } from '/@/utils/tb/sensitiveLog';
 
 import { defineStore } from 'pinia';
 import { store } from '/@/store';
@@ -51,17 +52,12 @@ export const useErrorLogStore = defineStore('app-error-log', {
         return;
       }
       const errInfo: Partial<ErrorLogInfo> = {
-        message: error.message,
+        ...safeAjaxError(error),
         type: ErrorTypeEnum.AJAX,
       };
       if (error.response) {
-        const { config: { url = '', data: params = '', method = 'get', headers = {} } = {}, data = {} } =
-          error.response;
-        errInfo.url = url;
         errInfo.name = 'Ajax Error!';
         errInfo.file = '-';
-        errInfo.stack = JSON.stringify(data);
-        errInfo.detail = JSON.stringify({ params, method, headers });
       }
       this.addErrorLogInfo(errInfo as ErrorLogInfo);
     },

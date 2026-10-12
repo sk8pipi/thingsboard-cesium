@@ -6,13 +6,18 @@
     </p>
     <MQTT ref="mqttFrom" v-if="TransportType.MQTT == currentTransportType" />
     <COAP ref="coapFrom" v-if="TransportType.COAP == currentTransportType" />
+    <ProtocolFields ref="protocolFrom" v-if="['LWM2M', 'SNMP'].includes(currentTransportType)" />
+    <Alert v-if="!supported" type="error" message="当前 ThingsBoard 4.3 后端不支持此协议，请勿保存此配置。" />
   </div>
 </template>
 <script lang="ts" setup name="DeviceProfileTransportForm">
-  import { ref } from 'vue';
+  import { ref, nextTick, computed } from 'vue';
+  import { cloneDeep } from 'lodash-es';
+  import { Alert } from 'ant-design-vue';
+  import ProtocolFields from './ProtocolFields.vue';
+  import { lwm2mDefault, snmpDefault } from '/@/utils/tb/transportSchemas';
   import MQTT from './mqtt.vue';
   import COAP from './coap.vue';
-  import { sleep } from '/@/utils';
   import { useI18n } from '/@/hooks/web/useI18n';
   import { BasicForm, FormSchema, useForm } from '/@/components/Form';
   import { TRANSPORT_TYPE_OPTIONS, TransportType } from '/@/enums/deviceEnum';
@@ -27,6 +32,10 @@
 
   const mqttFrom = ref<any>(null);
   const coapFrom = ref<any>(null);
+  const protocolFrom = ref<any>(null);
+  const drafts: Record<string, any> = {};
+  let generation = 0;
+  const supported = computed(() => TRANSPORT_TYPE_OPTIONS.some((o) => o.value === currentTransportType.value));
 
   const inputFormSchemas: FormSchema[] = [
     {
@@ -51,14 +60,17 @@
 
   async function setConfigFieldsValue(values: any) {
     await resetFields();
-    record.value = values;
-    handleTransportTypeChange(values.type || TransportType.DEFAULT);
+    Object.keys(drafts).forEach((key) => delete drafts[key]);
+    record.value = cloneDeep(values);
+    drafts[values.type || TransportType.DEFAULT] = cloneDeep(values);
+    await handleTransportTypeChange(values.type || TransportType.DEFAULT, true);
     await setFieldsValue(values);
   }
 
   async function validateFieldsValue(nameList?: NamePath[]) {
     try {
-      let result = { type: currentTransportType.value };
+      if (!supported.value) throw new Error('当前后端不支持此协议');
+      let result = { ...cloneDeep(drafts[currentTransportType.value] || {}), type: currentTransportType.value };
       if (mqttFrom.value) {
         const mqttData = await mqttFrom.value.validate(nameList);
         result = { ...result, ...mqttData };
@@ -67,6 +79,8 @@
         const coapData = await coapFrom.value.validate(nameList);
         result = { ...result, ...coapData };
       }
+      if (protocolFrom.value) result = { ...result, ...(await protocolFrom.value.validate(nameList)) };
+      drafts[currentTransportType.value] = cloneDeep(result);
       return result;
     } catch (error: any) {
       throw error;
@@ -75,15 +89,31 @@
 
   defineExpose({ getFieldsValue, validate: validateFieldsValue, resetFields, setFieldsValue: setConfigFieldsValue });
 
-  async function handleTransportTypeChange(type: TransportType) {
+  async function handleTransportTypeChange(type: TransportType, initial = false) {
+    const current = ++generation;
+    if (!initial) {
+      const child = mqttFrom.value || coapFrom.value || protocolFrom.value;
+      const getter = child?.getDraftValue || child?.getFieldsValue;
+      if (getter)
+        drafts[currentTransportType.value] = {
+          ...cloneDeep(drafts[currentTransportType.value] || {}),
+          ...cloneDeep(getter()),
+        };
+    }
     currentTransportType.value = type;
-    await sleep(100);
+    await nextTick();
+    if (current !== generation) return;
+    const values =
+      drafts[type] ||
+      (type === TransportType.LWM2M ? lwm2mDefault() : type === TransportType.SNMP ? snmpDefault() : { type });
+    drafts[type] = cloneDeep(values);
     if (TransportType.MQTT == type && mqttFrom.value) {
-      mqttFrom.value.setFieldsValue(record.value);
+      await mqttFrom.value.setFieldsValue(values);
     }
     if (TransportType.COAP == type && coapFrom.value) {
-      coapFrom.value.setFieldsValue(record.value);
+      await coapFrom.value.setFieldsValue(values);
     }
+    if (protocolFrom.value) protocolFrom.value.setFieldsValue(values);
   }
 </script>
 <style lang="less">

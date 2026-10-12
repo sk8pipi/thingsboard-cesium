@@ -1,5 +1,12 @@
 <template>
-  <BasicModal v-bind="$attrs" :showFooter="true" @register="registerModal" width="60%">
+  <BasicModal
+    v-bind="$attrs"
+    :showFooter="true"
+    @register="registerModal"
+    @cancel="invalidate"
+    @open-change="onOpen"
+    width="60%"
+  >
     <template #title>
       <Icon :icon="getTitle.icon" class="pr-1 m-1" />
       <span> {{ getTitle.value }} </span>
@@ -39,6 +46,7 @@
         <ImageUrlInput v-model:value="model[field]" />
       </template>
     </BasicForm>
+    <OtaAssignment v-show="currentStep === 0" :profile-id="record.id?.id" :value="ota" />
     <TransportForm
       ref="transportFrom"
       v-show="stepItems.at(currentStep)?.title == t('tb.deviceProfile.steps.transport')"
@@ -70,7 +78,7 @@
   </BasicModal>
 </template>
 <script lang="ts" setup name="ViewsTbDeviceProfileForm">
-  import { ref, unref, computed, nextTick } from 'vue';
+  import { ref, unref, computed, nextTick, onBeforeUnmount } from 'vue';
   import { useI18n } from '/@/hooks/web/useI18n';
   import { useMessage } from '/@/hooks/web/useMessage';
   import { router } from '/@/router';
@@ -94,6 +102,23 @@
   import { EntityType } from '/@/enums/entityTypeEnum';
   import ImageUrlInput from '/@/views/tb/images/ImageUrlInput.vue';
 
+  import OtaAssignment from '../device/OtaAssignment.vue';
+  import { cloneDraft } from '/@/utils/tb/ruleGraph';
+  let generation = 0;
+  const ready = ref(false);
+  function invalidate() {
+    generation++;
+    ready.value = false;
+    provisionFrom.value?.resetFields();
+    transportFrom.value?.resetFields();
+    record.value = {} as DeviceProfile;
+    ota.value = {};
+  }
+  function onOpen(open: boolean) {
+    if (!open) invalidate();
+  }
+  onBeforeUnmount(invalidate);
+  const ota = ref<any>({});
   const emit = defineEmits(['success', 'register']);
 
   const { t } = useI18n('tb');
@@ -216,17 +241,21 @@
   });
 
   const [registerModal, { setModalProps, closeModal }] = useModalInner(async (data) => {
-    setModalProps({ loading: true });
+    const current = ++generation;
+    ready.value = false;
+    confirmLoading.value = false;
+    setModalProps({ loading: true, confirmLoading: false });
     currentStep.value = 0;
-    record.value = { ...data } as DeviceProfile;
-    await resetFields();
-    if (data?.id?.id) {
-      const res = await getDeviceProfileById(data.id.id);
-      record.value = (res || {}) as DeviceProfile;
-    }
-    await fetchQueueList();
-
-    nextTick(() => {
+    try {
+      await resetFields();
+      if (current !== generation) return;
+      const draft = data?.id?.id ? await getDeviceProfileById(data.id.id) : cloneDraft(data || {});
+      if (current !== generation) return;
+      record.value = cloneDraft(draft) as DeviceProfile;
+      ota.value = { firmwareId: draft.firmwareId || null, softwareId: draft.softwareId || null };
+      await fetchQueueList(current);
+      await nextTick();
+      if (current !== generation) return;
       if (transportFrom.value != null) {
         transportFrom.value.setFieldsValue(
           record.value?.profileData?.transportConfiguration || { type: TransportType.DEFAULT },
@@ -246,42 +275,56 @@
       if (alarmFrom.value != null) {
         alarmFrom.value.setFieldsValue(record.value?.profileData?.alarms || []);
       }
-    });
-
-    setFieldsValue(record.value);
-    setModalProps({ loading: false });
+      await setFieldsValue(record.value);
+      if (current === generation) ready.value = true;
+    } catch {
+      if (current === generation) {
+        showMessage('设备配置读取失败，请重新打开', 'error');
+        closeModal();
+      }
+    } finally {
+      if (current === generation) setModalProps({ loading: false });
+    }
   });
 
   async function handleSubmit() {
+    if (!ready.value || confirmLoading.value) return;
+    const current = generation;
     try {
       const data = await validate();
+      if (current !== generation) return;
       setModalProps({ confirmLoading: true });
       confirmLoading.value = true;
-      data.defaultRuleChainId = isEmpty(data.defaultRuleChainId.id)
+      data.defaultRuleChainId = isEmpty(data.defaultRuleChainId?.id)
         ? null
         : { entityType: EntityType.RULE_CHAIN, id: data.defaultRuleChainId.id };
-      data.defaultDashboardId = isEmpty(data.defaultDashboardId.id)
+      data.defaultDashboardId = isEmpty(data.defaultDashboardId?.id)
         ? null
         : { entityType: EntityType.DASHBOARD, id: data.defaultDashboardId.id };
-      data.defaultEdgeRuleChainId = isEmpty(data.defaultEdgeRuleChainId.id)
+      data.defaultEdgeRuleChainId = isEmpty(data.defaultEdgeRuleChainId?.id)
         ? null
         : { entityType: EntityType.RULE_CHAIN, id: data.defaultEdgeRuleChainId.id };
 
       //profileData
       const profileData = {
         ...record.value.profileData,
-        configuration: { type: 'DEFAULT' },
+        configuration: cloneDraft(record.value.profileData?.configuration || { type: 'DEFAULT' }),
         transportConfiguration: { type: TransportType.DEFAULT },
         provisionConfiguration: { type: ProvisionType.DISABLED, provisionDeviceKey: null },
         alarms: null,
       };
       profileData.transportConfiguration = await transportFrom.value.validate();
+      if (current !== generation) return;
       profileData.provisionConfiguration = await provisionFrom.value.validate();
+      if (current !== generation) return;
       profileData.alarms = await alarmFrom.value.validate();
+      if (current !== generation) return;
 
       // console.log('submit', params, data, record);
       const res = await saveDeviceProfile({
+        ...record.value,
         ...data,
+        ...ota.value,
         id: record.value.id,
         version: (record.value as any).version,
         transportType: profileData.transportConfiguration.type,
@@ -289,27 +332,31 @@
         provisionDeviceKey: profileData.provisionConfiguration.provisionDeviceKey,
         profileData: profileData,
       });
+      if (current !== generation) return;
       showMessage(
         record.value.id?.id ? t('tb.deviceProfile.action.editSuccess') : t('tb.deviceProfile.action.addSuccess'),
       );
-      setTimeout(closeModal);
+      closeModal();
       emit('success', data);
     } catch (error: any) {
+      if (current !== generation) return;
       if (error && error.errorFields) {
         showMessage(t('common.validateError'));
-      }
-      console.log('error', error);
+      } else showMessage(error?.response ? '设备配置保存失败' : error?.message || '请检查配置', 'error');
     } finally {
-      confirmLoading.value = false;
-      setModalProps({ confirmLoading: false });
+      if (current === generation) {
+        confirmLoading.value = false;
+        setModalProps({ confirmLoading: false });
+      }
     }
   }
 
-  async function fetchQueueList() {
+  async function fetchQueueList(current: number) {
     const queueListResult = await queueList(
       { pageSize: 50, page: 0, sortProperty: 'name', sortOrder: 'ASC' },
       'TB_RULE_ENGINE',
     );
+    if (current !== generation) return;
     queueOptions.value = queueListResult.data.map((item) => {
       return {
         value: item.name,
@@ -321,6 +368,8 @@
   }
 
   async function next() {
+    if (!ready.value) return;
+    const current = generation;
     try {
       if (currentStep.value == 0) {
         await validate();
@@ -335,12 +384,12 @@
       if (stepItems.at(currentStep.value)?.title == t('tb.deviceProfile.steps.provision')) {
         await provisionFrom.value.validate();
       }
-      currentStep.value = currentStep.value + 1;
+      if (current === generation) currentStep.value = currentStep.value + 1;
     } catch (error: any) {
+      if (current !== generation) return;
       if (error && error.errorFields) {
         showMessage(t('common.validateError'));
-      }
-      console.log('error', error);
+      } else showMessage(error?.response ? '设备配置保存失败' : error?.message || '请检查配置', 'error');
     }
   }
 
@@ -349,6 +398,7 @@
   }
 
   function close() {
+    invalidate();
     closeModal();
   }
 </script>

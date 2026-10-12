@@ -6,7 +6,7 @@
     </template>
     <ScrollContainer>
       <div ref="wrapperRef" class="account-setting">
-        <Tabs tab-position="left" :tabBarStyle="{ width: '220px' }">
+        <Tabs tab-position="left" :destroy-inactive-tab-pane="true" :tabBarStyle="{ width: '220px' }">
           <Tabs.TabPane key="1" :tab="t('sys.account.basicTab')">
             <UserInfo />
           </Tabs.TabPane>
@@ -16,6 +16,10 @@
           <Tabs.TabPane key="3" :tab="t('sys.account.notificationTab')">
             <NotifictionSetting />
           </Tabs.TabPane>
+          <Tabs.TabPane key="apiKeys" tab="API Key" :destroy-inactive-tab-pane="true">
+            <ApiKeyManagement />
+          </Tabs.TabPane>
+          <Tabs.TabPane key="twoFactor" tab="双因素认证"><TwoFactorAccount /></Tabs.TabPane>
           <!-- <Tabs.TabPane key="4" :tab="t('sys.account.bindingTab')">
             <Oauth2Binder />
           </Tabs.TabPane> -->
@@ -33,6 +37,8 @@
 
   import UserInfo from './userInfo.vue';
   import SecureSettings from './secureSettings.vue';
+  import ApiKeyManagement from './ApiKeyManagement.vue';
+  import TwoFactorAccount from './TwoFactorAccount.vue';
   import NotifictionSetting from './notifictionSetting.vue';
   import Oauth2Binder from './oauth2Binder.vue';
 

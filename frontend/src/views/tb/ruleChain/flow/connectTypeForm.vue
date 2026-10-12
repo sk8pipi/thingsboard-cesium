@@ -41,7 +41,7 @@
   const getTitle = computed(() => ({
     icon: 'ant-design:subnode-outlined',
     value:
-      currentTypes.value?.length || 0 > 0 ? t('tb.ruleChain.node.editNodeLink') : t('tb.ruleChain.node.addNodeLink'),
+      (currentTypes.value?.length || 0) > 0 ? t('tb.ruleChain.node.editNodeLink') : t('tb.ruleChain.node.addNodeLink'),
   }));
 
   const relationTypes = ref<Array<string>>();
@@ -54,7 +54,7 @@
     setModalProps({ loading: true });
     isNewConnect.value = isEmpty(data.currentTypes);
     edgeId.value = data.edgeId;
-    currentTypes.value = data.currentTypes || [];
+    currentTypes.value = [...(data.currentTypes || [])];
     relationTypes.value = data.relationTypes || [];
     customRelations.value = data.customRelations || false;
     setModalProps({ loading: false });
@@ -64,12 +64,11 @@
     setTimeout(closeModal);
     if (isNewConnect.value) {
       emit('cancel', { edgeId: edgeId.value });
-    } else {
-      emit('success', { edgeId: edgeId.value, currentTypes: currentTypes.value });
     }
   }
 
   async function handleSubmit() {
+    currentTypes.value = [...new Set((currentTypes.value || []).map((s) => s.trim()).filter(Boolean))];
     if (isEmpty(currentTypes.value)) {
       showMessage(t('tb.ruleChain.node.linkLabelRequired'), 'error');
       return;

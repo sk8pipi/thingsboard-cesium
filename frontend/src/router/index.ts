@@ -2,6 +2,7 @@ import type { RouteRecordRaw } from 'vue-router';
 import type { App } from 'vue';
 
 import { createRouter } from 'vue-router';
+import { captureOAuthCallback } from '/@/utils/tb/oauthCallback';
 import { basicRoutes } from './routes';
 import { createRouteHistory } from './helper/routeHelper';
 import { useMessage } from '/@/hooks/web/useMessage';
@@ -22,6 +23,7 @@ const getRouteNames = (array: any[]) =>
 getRouteNames(basicRoutes);
 
 // app router
+captureOAuthCallback();
 export const router = createRouter({
   history: createRouteHistory(),
   routes: basicRoutes as unknown as RouteRecordRaw[],

@@ -7,11 +7,14 @@
     :wrapClassName="'full-screen-modal'"
     :bodyStyle="{ backgroundColor: '#f5f5f5' }"
     @ok="handleSave"
+    @cancel="invalidate"
+    @open-change="onOpen"
     :okText="t('common.saveText')"
     :cancelText="t('tb.ruleChain.nodeAction.testScriptModal.close')"
   >
     <template #insertFooter>
-      <Button type="primary" @click="handleTestScript">
+      <Button v-if="ruleNodeId" @click="loadDebug" :disabled="busy">加载最新调试输入</Button>
+      <Button type="primary" @click="handleTestScript" :disabled="busy">
         <Icon icon="ant-design:experiment-outlined" class="mr-1" />
         {{ t('tb.ruleChain.nodeAction.testScriptModal.test') }}
       </Button>
@@ -142,15 +145,27 @@
 </template>
 
 <script lang="ts" setup name="TestScriptModal">
-  import { ref, computed } from 'vue';
+  import { ref, inject, onBeforeUnmount, type Ref } from 'vue';
   import { Button, Input, Space, Tooltip, Select } from 'ant-design-vue';
   import { BasicModal, useModalInner } from '/@/components/Modal';
   import { Icon } from '/@/components/Icon';
   import { CodeEditor, MODE } from '/@/components/CodeEditor';
   import { useI18n } from '/@/hooks/web/useI18n';
-  import { testScript } from '/@/api/tb/ruleChain';
+  import { testScript, getLatestRuleNodeDebugInput, isTbelEnabled } from '/@/api/tb/ruleChain';
   import { TbMsgType, TB_MSG_TYPE_OPTIONS } from '/@/enums/tbMsgTypeEnum';
   import { isEmpty } from '/@/utils/is';
+  const ruleNodeId = inject<Ref<string | undefined>>('ruleNodeId');
+  const busy = ref(false);
+  let generation = 0;
+  function invalidate() {
+    generation++;
+    busy.value = false;
+    result.value = '';
+  }
+  function onOpen(open: boolean) {
+    if (!open) invalidate();
+  }
+  onBeforeUnmount(invalidate);
 
   interface MetadataItem {
     key: string;
@@ -180,6 +195,9 @@
   const result = ref('');
 
   const [registerModal, { closeModal, setModalProps }] = useModalInner((data: ModalData) => {
+    generation++;
+    busy.value = false;
+    setModalProps({ loading: false });
     if (data) {
       scriptLang.value = data.scriptLang;
       scriptContent.value = data.scriptContent;
@@ -211,8 +229,8 @@
     try {
       const parsed = JSON.parse(messageContent.value);
       messageContent.value = JSON.stringify(parsed, null, 2);
-    } catch (error) {
-      console.error('Invalid JSON format', error);
+    } catch {
+      result.value = '消息内容必须是有效 JSON';
     }
   }
 
@@ -228,6 +246,9 @@
 
   // 测试脚本
   async function handleTestScript() {
+    if (busy.value) return;
+    const current = generation;
+    busy.value = true;
     try {
       setModalProps({ loading: true });
       // 构建 metadata 对象
@@ -238,7 +259,9 @@
         }
       });
 
+      JSON.parse(messageContent.value);
       // 拼接测试 JSON
+      const language = scriptLang.value;
       const testData = {
         argNames: ['msg', 'metadata', 'msgType'],
         scriptType: scriptType.value,
@@ -247,34 +270,58 @@
         metadata: metadata,
         script: scriptContent.value,
       };
-
+      if (language === 'TBEL') {
+        const enabled = await isTbelEnabled();
+        if (current !== generation) return;
+        if (!enabled) {
+          result.value = '当前后端未启用 TBEL';
+          return;
+        }
+      }
       // 输出结果
-      const res = await testScript(scriptLang.value, testData);
+      const res = await testScript(language, testData);
+      if (current !== generation) return;
 
       if (!isEmpty(res.error)) {
         result.value = res.error;
       } else {
         result.value = res.output;
       }
-
-      console.log('Test data:', res);
-    } catch (error: any) {
-      result.value = JSON.stringify(
-        {
-          error: error.message,
-          stack: error.stack,
-        },
-        null,
-        2,
-      );
+    } catch {
+      if (current === generation) result.value = '脚本测试失败，请检查消息 JSON、脚本及后端状态';
     } finally {
-      setModalProps({ loading: false });
+      if (current === generation) {
+        busy.value = false;
+        setModalProps({ loading: false });
+      }
     }
   }
 
+  async function loadDebug() {
+    if (!ruleNodeId?.value || busy.value) return;
+    const current = generation;
+    busy.value = true;
+    try {
+      const data = await getLatestRuleNodeDebugInput(ruleNodeId.value);
+      if (current !== generation) return;
+      if (!data) {
+        result.value = '暂无调试输入，请先启用调试并发送消息';
+        return;
+      }
+      messageContent.value = typeof data.data === 'string' ? data.data : JSON.stringify(data.data || {}, null, 2);
+      messageType.value = data.msgType || messageType.value;
+      const metadata = typeof data.metadata === 'string' ? JSON.parse(data.metadata) : data.metadata || {};
+      metadataList.value = Object.entries(metadata).map(([key, value]) => ({ key, value: String(value) }));
+    } catch {
+      if (current === generation) result.value = '调试输入读取失败';
+    } finally {
+      if (current === generation) busy.value = false;
+    }
+  }
   // 保存脚本到父组件
   function handleSave() {
     emit('success', { scriptContent: scriptContent.value });
+    invalidate();
     closeModal();
   }
 </script>

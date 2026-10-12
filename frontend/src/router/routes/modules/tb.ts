@@ -506,6 +506,92 @@ const tb: AppRouteModule = {
       ],
     },
     {
+      path: '/alarm-rules',
+      name: 'AlarmRules',
+      component: () => import('/@/views/tb/calculatedField/AlarmRules.vue'),
+      meta: { title: '报警规则', icon: 'ant-design:alert-outlined', authority: [Authority.TENANT_ADMIN] },
+    },
+    {
+      path: '/ai-models',
+      name: 'AiModelManagement',
+      component: () => import('/@/views/tb/aiModel/index.vue'),
+      meta: { title: 'AI 模型', icon: 'ant-design:robot-outlined', authority: [Authority.TENANT_ADMIN] },
+    },
+    {
+      path: '/gateway-management',
+      name: 'GatewayManagement',
+      component: () => import('/@/views/tb/gateway/index.vue'),
+      meta: { title: '网关管理', icon: 'ant-design:cluster-outlined', authority: [Authority.TENANT_ADMIN] },
+    },
+    {
+      path: '/edges',
+      name: 'EdgeManagement',
+      component: () => import('/@/views/tb/edge/index.vue'),
+      meta: {
+        title: 'Edge 实例',
+        icon: 'ant-design:cloud-server-outlined',
+        authority: [Authority.TENANT_ADMIN, Authority.CUSTOMER_USER],
+      },
+    },
+    {
+      path: '/edges/:edgeId',
+      name: 'EdgeDetails',
+      component: () => import('/@/views/tb/edge/detail.vue'),
+      meta: { title: 'Edge 资源与同步', hideMenu: true, authority: [Authority.TENANT_ADMIN, Authority.CUSTOMER_USER] },
+    },
+    {
+      path: '/api-usage',
+      name: 'ApiUsage',
+      component: () => import('/@/views/tb/statistics/usage.vue'),
+      meta: { title: 'API 用量', icon: 'ant-design:line-chart-outlined', authority: [Authority.TENANT_ADMIN] },
+    },
+    {
+      path: '/notification-settings',
+      name: 'NotificationProviders',
+      component: () => import('/@/views/tb/notification/settings.vue'),
+      meta: {
+        title: '通知提供商',
+        icon: 'ant-design:message-outlined',
+        authority: [Authority.SYS_ADMIN, Authority.TENANT_ADMIN],
+      },
+    },
+    {
+      path: '/mobile-center',
+      name: 'MobileCenter',
+      component: () => import('/@/views/tb/mobile/index.vue'),
+      meta: {
+        title: '移动中心',
+        icon: 'ant-design:mobile-outlined',
+        authority: [Authority.SYS_ADMIN, Authority.TENANT_ADMIN],
+      },
+    },
+    {
+      path: '/version-control',
+      name: 'EntityVersionControl',
+      component: () => import('/@/views/tb/versionControl/index.vue'),
+      meta: { title: '实体版本控制', icon: 'ant-design:branches-outlined', authority: [Authority.TENANT_ADMIN] },
+    },
+    {
+      path: '/queue-statistics',
+      name: 'QueueStatistics',
+      component: () => import('/@/views/tb/statistics/queues.vue'),
+      meta: {
+        title: '队列运行统计',
+        icon: 'ant-design:bar-chart-outlined',
+        authority: [Authority.SYS_ADMIN, Authority.TENANT_ADMIN],
+      },
+    },
+    {
+      path: '/oauth2',
+      name: 'OAuth2Management',
+      component: () => import('/@/views/tb/setting/OAuth2Management.vue'),
+      meta: {
+        title: 'OAuth2 配置',
+        icon: 'ant-design:contacts-outlined',
+        authority: [Authority.SYS_ADMIN, Authority.TENANT_ADMIN],
+      },
+    },
+    {
       path: 'admin-setting',
       name: 'AdminSetting',
       component: LAYOUT,

@@ -41,6 +41,7 @@
       required: true,
     },
     ruleChainId: { type: String, default: '' },
+    ruleChainType: { type: String as PropType<'CORE' | 'EDGE'>, default: 'CORE' },
   });
 
   const { t } = useI18n('tb');
@@ -70,7 +71,7 @@
   async function fetchRuleChainList() {
     const ruleChainListResult = await ruleChainList(
       { pageSize: 50, page: 0, sortProperty: 'name', sortOrder: 'ASC' },
-      'CORE',
+      props.ruleChainType,
     );
     ruleChainOptions.value = ruleChainListResult.data
       .filter((item) => item.id.id != props.ruleChainId)

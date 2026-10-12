@@ -32,7 +32,7 @@ export interface OtaPackageUploadParam {
 
 export function downloadOtaPackage(otaPackageId: string) {
   return defHttp.get(
-    { url: `/otaPackage/${otaPackageId}/download`, responseType: 'blob' },
+    { url: `/api/otaPackage/${otaPackageId}/download`, responseType: 'blob' },
     { isReturnNativeResponse: true, joinPrefix: false },
   );
 }
@@ -49,7 +49,7 @@ export function getOtaPackageById(otaPackageId: string) {
   });
 }
 
-export function saveOtaPackageInfo(data: { otaPackageInfo: OtaPackageInfo; usesUrl: boolean } | any) {
+export function saveOtaPackageInfo(data: (OtaPackageInfo & { usesUrl?: boolean }) | any) {
   return defHttp.postJson<OtaPackageInfo>({
     url: '/api/otaPackage',
     data,

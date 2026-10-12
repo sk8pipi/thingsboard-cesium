@@ -1,39 +1,27 @@
 {
+  "schemaVersion": 1,
+  "updatedAt": "2026-10-12",
   "tasks": [
     {
+      "taskId": "tb43-daily-management",
+      "name": "ThingsBoard 4.3 管理功能迁移",
       "status": "待人工提交",
-      "lastUpdated": "2026-10-07",
-      "fileScopes": [
-        "backend/common/data",
-        "backend/dao",
-        "backend/application",
-        "frontend/src/api/tb",
-        "frontend/src/views/tb/device",
-        "frontend/src/views/tb/deviceProfile",
-        "frontend/src/views/tb/map",
-        "frontend/tests",
-        "docs/ai/video-platform-architecture.md",
-        "docs/ai/map-device-profile-architecture.md",
-        "docs/api/video-api.md",
-        "docs/changes/monitor-video-binding",
-        "docs/changes/active-tasks.json",
-        "docs/changes/map-widget-library-unification/delivery.md",
-        ".env.video.example",
-        "backend/common/dao-api",
-        "scripts/start-thingsboard-video-local.ps1",
-        "video-platform/manage-video-platform.ps1",
-        "scripts/test-video-platform-readiness.ps1",
-        "video-platform/simulation",
-        "docs/ai/multi-camera-video-onboarding.md"
-      ],
-      "taskId": "monitor-video-binding",
-      "name": "管理员监控视频绑定",
       "owner": "主 Agent",
-      "taskDirectory": "docs/changes/monitor-video-binding",
+      "taskDirectory": "docs/changes/tb43-daily-management",
       "worktree": ".",
-      "sharedResources": []
+      "fileScopes": [
+        "frontend/src",
+        "frontend/tests",
+        "frontend/build/options/oauth2Proxy.ts",
+        "frontend/vite.config.ts",
+        "docs/ai/project-architecture.md",
+        "docs/ai/vue-widget-library-architecture.md",
+        "docs/changes/tb43-daily-management",
+        "docs/changes/active-tasks.json",
+        "docs/changes/monitor-video-binding/delivery.md"
+      ],
+      "sharedResources": [],
+      "lastUpdated": "2026-10-12"
     }
-  ],
-  "schemaVersion": 1,
-  "updatedAt": "2026-10-07"
+  ]
 }

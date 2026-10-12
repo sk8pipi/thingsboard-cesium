@@ -30,9 +30,8 @@
   import { BasicModal } from '/@/components/Modal';
   import { CodeEditor, MODE } from '/@/components/CodeEditor';
   import { computed, ref, reactive } from 'vue';
-  import { DeviceInfo, getDeviceInfoById, DeviceCredentials, getDeviceCredentialsByDeviceId } from '/@/api/tb/device';
+  import { DeviceInfo, getDeviceInfoById } from '/@/api/tb/device';
   import { onMounted } from 'vue';
-  import { CredentialsType } from '/@/enums/deviceEnum';
   import { EntityType } from '/@/enums/entityTypeEnum';
   import { useI18n } from '/@/hooks/web/useI18n';
 
@@ -50,7 +49,6 @@
   const { showMessage } = useMessage();
 
   const deviceInfo = ref<DeviceInfo>({} as DeviceInfo);
-  const credentials = ref<DeviceCredentials>({} as DeviceCredentials);
 
   const { t } = useI18n('tb');
   const apiTypeList = reactive([
@@ -88,7 +86,6 @@
   async function fetchDeviceInfo() {
     try {
       deviceInfo.value = await getDeviceInfoById(props.entityId);
-      credentials.value = await getDeviceCredentialsByDeviceId(props.entityId);
     } catch (error: any) {
       if (error.message) {
         showMessage(error.message, 'error');
@@ -98,9 +95,6 @@
   }
 
   function getAccessToken() {
-    if (credentials.value && credentials.value.credentialsType == CredentialsType.ACCESS_TOKEN) {
-      return credentials.value.credentialsId;
-    }
     return '$ACCESS_TOKEN';
   }
   async function fetchDatasource() {

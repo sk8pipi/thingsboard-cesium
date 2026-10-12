@@ -1,5 +1,13 @@
 <template>
-  <BasicModal v-bind="$attrs" :showFooter="true" @register="registerModal" @ok="handleSubmit" width="50%">
+  <BasicModal
+    v-bind="$attrs"
+    :showFooter="true"
+    @register="registerModal"
+    @ok="handleSubmit"
+    @open-change="onOpen"
+    @cancel="invalidate"
+    width="50%"
+  >
     <template #title>
       <Icon :icon="getTitle.icon" class="pr-1 m-1" />
       <span> {{ getTitle.value }} </span>
@@ -119,7 +127,7 @@
 <script lang="ts" setup name="ViewsTbOtaPackageForm">
   import { Icon } from '/@/components/Icon';
   import { FormInstance } from 'ant-design-vue/lib/form';
-  import { computed, reactive, ref, unref, watch } from 'vue';
+  import { computed, reactive, ref, unref, watch, onBeforeUnmount } from 'vue';
   import { getDeviceProfileInfoList } from '/@/api/tb/deviceProfile';
   import { Checkbox, Col, Form, Input, RadioGroup, Row, Select, Textarea, Upload } from 'ant-design-vue';
   import { OtaPackageInfo, getOtaPackageInfoById, saveOtaPackageInfo, saveOtaPackageData } from '/@/api/tb/otaPackage';
@@ -130,6 +138,17 @@
   import { CHECK_SUM_ALGORITHM, CHECK_SUM_ALGORITHM_OPTIONS } from '/@/enums/otaPackageEnum';
   import { EntityType } from '/@/enums/entityTypeEnum';
 
+  import { cloneDraft } from '/@/utils/tb/ruleGraph';
+  import { otaInfoRequest } from '/@/utils/tb/otaPackage';
+  let generation = 0;
+  function invalidate() {
+    generation++;
+    fileList.value = [];
+  }
+  function onOpen(open: boolean) {
+    if (!open) invalidate();
+  }
+  onBeforeUnmount(invalidate);
   const emit = defineEmits(['success', 'register']);
 
   const { t } = useI18n('tb');
@@ -167,18 +186,30 @@
   });
 
   const [registerModal, { setModalProps, closeModal }] = useModalInner(async (data) => {
-    setModalProps({ loading: true });
+    const current = ++generation;
+    setModalProps({ loading: true, confirmLoading: false });
     record.value = { ...data } as OtaPackageInfo;
     clear();
-    if (data?.id?.id) {
-      const res = await getOtaPackageInfoById(data.id.id);
-      record.value = (res || {}) as OtaPackageInfo;
-      Object.keys(record.value).forEach((key) => {
-        formState[key] = record.value[key];
-      });
+    try {
+      if (data?.id?.id) {
+        const res = await getOtaPackageInfoById(data.id.id);
+        if (current !== generation) return;
+        record.value = cloneDraft(res || {}) as OtaPackageInfo;
+        Object.keys(record.value).forEach((key) => {
+          formState[key] = cloneDraft(record.value[key]);
+        });
+      }
+      formState.isURL = !!record.value.url;
+      if (current !== generation) return;
+      await fetchDeviceProfile(current);
+    } catch {
+      if (current === generation) {
+        showMessage('OTA 配置读取失败，请重新打开', 'error');
+        closeModal();
+      }
+    } finally {
+      if (current === generation) setModalProps({ loading: false });
     }
-    await fetchDeviceProfile();
-    setModalProps({ loading: false });
   });
 
   function clear() {
@@ -186,7 +217,7 @@
     formState.version = undefined;
     formState.tag = undefined;
     formState.type = 'FIRMWARE';
-    formState.deviceProfileId.if = undefined;
+    formState.deviceProfileId = { entityType: EntityType.DEVICE_PROFILE, id: undefined };
     formState.isURL = false;
     formState.url = undefined;
     formState.autoCheck = true;
@@ -197,21 +228,22 @@
   }
 
   function validatorFile() {
-    if (formState.isURL == false && fileList.value.length < 1) {
+    if (formState.isURL == false && fileList.value.length < 1 && !record.value.hasData) {
       return Promise.reject(t('tb.otaPackage.form.fileRequired'));
     } else {
       return Promise.resolve();
     }
   }
 
-  async function fetchDeviceProfile() {
+  async function fetchDeviceProfile(current: number) {
     const res = await getDeviceProfileInfoList({
       pageSize: 2147483647,
       page: 0,
       sortProperty: 'name',
       sortOrder: 'ASC',
     });
-    deviceProfileOptions.value = res.data.map((profile) => ({ label: profile.name, value: profile.id?.id }));
+    if (current === generation)
+      deviceProfileOptions.value = res.data.map((profile) => ({ label: profile.name, value: profile.id?.id }));
   }
 
   function handleAutoCheckChange() {
@@ -224,32 +256,37 @@
   }
 
   async function handleSubmit() {
+    const current = generation;
     try {
-      const data = await formRef.value?.validate();
+      await formRef.value?.validate();
+      if (current !== generation) return;
+      const data = otaInfoRequest(record.value, formState);
       // const data = await validate();
       setModalProps({ confirmLoading: true });
 
       // console.log('submit', params, data, record);
-      const res = await saveOtaPackageInfo({ ...data, id: record.value.id }).then(async (packageInfo) => {
-        if (formState.isURL == false) {
-          return await saveOtaPackageData({
-            otaPackageId: packageInfo.id.id,
-            file: fileList.value[0].originFileObj,
-            checksumAlgorithm: formState.checksumAlgorithm,
-            checksum: formState.checksum,
-          });
-        }
-      });
+      const packageInfo = await saveOtaPackageInfo(data);
+      if (current !== generation) return;
+      record.value = packageInfo;
+      if (!formState.isURL && fileList.value.length) {
+        await saveOtaPackageData({
+          otaPackageId: packageInfo.id.id,
+          file: fileList.value[0].originFileObj || fileList.value[0],
+          checksumAlgorithm: formState.checksumAlgorithm,
+          checksum: formState.autoCheck ? undefined : formState.checksum,
+        });
+      }
+      if (current !== generation) return;
       showMessage(record.value.id?.id ? t('tb.otaPackage.form.editSuccess') : t('tb.otaPackage.form.addSuccess'));
-      setTimeout(closeModal);
+      closeModal();
       emit('success', data);
     } catch (error: any) {
+      if (current !== generation) return;
       if (error && error.errorFields) {
         showMessage(t('common.validateError'));
-      }
-      console.log('error', error);
+      } else showMessage('OTA 保存或上传失败；已创建的包保留在列表，重试会继续更新该包', 'error');
     } finally {
-      setModalProps({ confirmLoading: false });
+      if (current === generation) setModalProps({ confirmLoading: false });
     }
   }
 </script>

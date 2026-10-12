@@ -93,10 +93,39 @@
               :label="t('tb.notification.template.delivery.linkAddress')"
               :name="['additionalConfig', 'actionButtonConfig', 'link']"
               :rules="[{ required: true }]"
-              v-if="formState.additionalConfig.actionButtonConfig.enabled == true"
+              v-if="
+                formState.additionalConfig.actionButtonConfig.enabled == true &&
+                formState.additionalConfig.actionButtonConfig.linkType === 'LINK'
+              "
             >
               <Input v-model:value="formState.additionalConfig.actionButtonConfig.link" />
             </Form.Item>
+            <template
+              v-if="
+                formState.additionalConfig.actionButtonConfig.enabled &&
+                formState.additionalConfig.actionButtonConfig.linkType === 'DASHBOARD'
+              "
+            >
+              <Form.Item
+                label="仪表盘 UUID"
+                :name="['additionalConfig', 'actionButtonConfig', 'dashboardId']"
+                :rules="[
+                  {
+                    required: true,
+                    pattern: /^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$/,
+                  },
+                ]"
+                ><Input v-model:value="formState.additionalConfig.actionButtonConfig.dashboardId"
+              /></Form.Item>
+              <Form.Item label="仪表盘状态" :name="['additionalConfig', 'actionButtonConfig', 'dashboardState']"
+                ><Input v-model:value="formState.additionalConfig.actionButtonConfig.dashboardState"
+              /></Form.Item>
+              <Form.Item
+                label="在状态中设置实体"
+                :name="['additionalConfig', 'actionButtonConfig', 'setEntityIdInState']"
+                ><Switch v-model:checked="formState.additionalConfig.actionButtonConfig.setEntityIdInState"
+              /></Form.Item>
+            </template>
           </Col>
         </Row>
       </CollapseContainer>
@@ -113,6 +142,7 @@
   import { Checkbox, Select, Switch, Form, Input, Col, Row } from 'ant-design-vue';
   import { IconPicker } from '/@/components/Icon';
   import { ColorPicker } from '/@/components/ColorPicker';
+  import { mergeConfig } from '/@/utils/tb/notificationChannels';
 
   const emit = defineEmits(['success', 'register']);
   const { t } = useI18n('tb');
@@ -173,9 +203,14 @@
 
   async function setConfigFieldsValue(values: any) {
     clear();
-    Object.keys(values).forEach((key) => {
-      formState[key] = values[key];
-    });
+    const merged = mergeConfig(formState, values);
+    merged.additionalConfig = mergeConfig(formState.additionalConfig, values?.additionalConfig);
+    merged.additionalConfig.icon = mergeConfig(formState.additionalConfig.icon, values?.additionalConfig?.icon);
+    merged.additionalConfig.actionButtonConfig = mergeConfig(
+      formState.additionalConfig.actionButtonConfig,
+      values?.additionalConfig?.actionButtonConfig,
+    );
+    Object.assign(formState, merged);
   }
 
   function clear() {

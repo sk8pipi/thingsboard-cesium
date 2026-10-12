@@ -193,7 +193,17 @@ export function claimDevice(deviceName: string, secretKey?: string) {
 
 export function reClaimDevice(deviceName: string) {
   return defHttp.delete<void>({
-    url: `/api/customer/device/${deviceName}/claim`,
+    url: `/api/customer/device/${encodeURIComponent(deviceName)}/claim`,
+  });
+}
+
+export function getDeviceConnectivity(deviceId: string) {
+  return defHttp.get<any>({ url: `/api/device-connectivity/${deviceId}` });
+}
+export function downloadGatewayCompose(deviceId: string) {
+  return defHttp.get<Blob>({
+    url: `/api/device-connectivity/gateway-launch/${deviceId}/docker-compose/download`,
+    responseType: 'blob',
   });
 }
 
@@ -204,4 +214,7 @@ export function countByDeviceProfileAndEmptyOtaPackage(otaPackageType: string, d
 }
 
 //TODO 没有写
-export function processDevicesBulkImport() {}
+import { bulkImport, type BulkImportRequest } from './bulkImport';
+export function processDevicesBulkImport(data: BulkImportRequest) {
+  return bulkImport('device', data);
+}

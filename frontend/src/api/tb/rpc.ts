@@ -14,7 +14,9 @@ export interface RPC extends BasicModel<EntityType.RPC> {
 
 export interface RpcSendParams {
   method: string;
-  params?: { command: string; cwd: string };
+  params?: any;
+  expirationTime?: number;
+  additionalInfo?: Recordable;
   timeout: number;
 
   persistent?: boolean;
@@ -22,6 +24,7 @@ export interface RpcSendParams {
 }
 
 export interface RpcSendResult {
+  rpcId?: string;
   // sendCommand
   ok?: boolean;
 

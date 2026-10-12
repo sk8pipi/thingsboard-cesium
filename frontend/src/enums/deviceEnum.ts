@@ -29,7 +29,6 @@ export const TRANSPORT_TYPE_OPTIONS = [
   { value: TransportType.DEFAULT, label: t('tb.deviceProfile.table.default') },
   { value: TransportType.MQTT, label: 'MQTT' },
   { value: TransportType.COAP, label: 'CoAP' },
-  { value: TransportType.TCP, label: 'TCP' },
   { value: TransportType.LWM2M, label: 'LWM2M' },
   { value: TransportType.SNMP, label: 'SNMP' },
 ];

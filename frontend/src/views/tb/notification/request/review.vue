@@ -17,12 +17,12 @@
               <Icon v-else :icon="'ant-design:info-circle-filled'" :color="'blue'" />
               <div class="web-container-body-title">
                 <div class="w-full">
-                  <span v-html="record.processedTemplates?.WEB?.subject"></span>
+                  <span>{{ record.processedTemplates?.WEB?.subject }}</span>
                   <span class="time">{{ t('tb.notification.request.review.minuteAgo') }}</span>
                 </div>
               </div>
               <div class="web-container-body-content">
-                <div v-html="record.processedTemplates?.WEB?.body"> </div>
+                <div class="whitespace-pre-wrap">{{ record.processedTemplates?.WEB?.body }}</div>
               </div>
             </div>
             <div class="web-container-btns">
@@ -44,7 +44,7 @@
         <span> {{ t('tb.notification.request.review.smsPreview') }}</span>
       </div>
       <div class="sms-container">
-        <div v-html="record?.processedTemplates?.SMS?.body"></div>
+        <div class="whitespace-pre-wrap">{{ record?.processedTemplates?.SMS?.body }}</div>
       </div>
     </div>
     <div v-if="record?.processedTemplates?.EMAIL?.enabled == true" class="preview-notification">
@@ -54,10 +54,10 @@
       </div>
       <div class="email-container">
         <div class="email-subject">
-          <div v-html="record?.processedTemplates?.EMAIL?.subject"></div>
+          <div class="whitespace-pre-wrap">{{ record?.processedTemplates?.EMAIL?.subject }}</div>
         </div>
         <div class="email-body">
-          <div v-html="record?.processedTemplates?.EMAIL?.body"></div>
+          <div class="whitespace-pre-wrap">{{ record?.processedTemplates?.EMAIL?.body }}</div>
         </div>
       </div>
     </div>
@@ -67,8 +67,17 @@
         <span> {{ t('tb.notification.request.review.slackPreview') }}</span>
       </div>
       <div class="sms-container">
-        <div v-html="record?.processedTemplates?.SLACK?.body"></div>
+        <div class="whitespace-pre-wrap">{{ record?.processedTemplates?.SLACK?.body }}</div>
       </div>
+    </div>
+    <div
+      v-for="method in ['MICROSOFT_TEAMS', 'MOBILE_APP']"
+      :key="method"
+      v-show="record?.processedTemplates?.[method]?.enabled"
+      class="preview-notification"
+    >
+      <strong>{{ method }}：{{ record?.processedTemplates?.[method]?.subject }}</strong>
+      <div class="whitespace-pre-wrap">{{ record?.processedTemplates?.[method]?.body }}</div>
     </div>
     <div class="recipient-container">
       <div class="title">
@@ -84,7 +93,7 @@
       </ul>
       <div class="user">
         <Space wrap>
-          <Tag v-for="(item, , index) in record?.recipientsPreview" :key="index">
+          <Tag v-for="(item, index) in record?.recipientsPreview" :key="index">
             {{ item }}
           </Tag>
         </Space>
@@ -105,7 +114,6 @@
 
   function setValue(data: Recordable) {
     record.value = data as NotificationRequestPreview;
-    console.log(record.value);
   }
 
   defineExpose({ setValue });

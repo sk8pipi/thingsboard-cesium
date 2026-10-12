@@ -60,6 +60,7 @@ export const LoginRoute: AppRouteModule = {
     {
       name: 'Login',
       path: '/auth/login',
+      alias: ['/login', '/auth/login/'],
       component: () => import('/@/layouts/views/login/Login.vue'),
       meta: {
         title: t('routes.basic.login'),

@@ -1,5 +1,13 @@
 <template>
-  <BasicModal v-bind="$attrs" :showFooter="true" @register="registerModal" @ok="handleSubmit" width="40%">
+  <BasicModal
+    v-bind="$attrs"
+    :showFooter="true"
+    @register="registerModal"
+    @ok="handleSubmit"
+    @open-change="onOpen"
+    @cancel="invalidate"
+    width="40%"
+  >
     <template #title>
       <Icon :icon="getTitle.icon" class="pr-1 m-1" />
       <span> {{ getTitle.value }} </span>
@@ -12,7 +20,7 @@
   </BasicModal>
 </template>
 <script lang="ts" setup name="ViewsTbRuleChainForm">
-  import { ref, unref, computed } from 'vue';
+  import { ref, unref, computed, onBeforeUnmount } from 'vue';
   import { useI18n } from '/@/hooks/web/useI18n';
   import { useMessage } from '/@/hooks/web/useMessage';
   import { router } from '/@/router';
@@ -24,6 +32,14 @@
   import { getRuleChainById, saveRuleChain, RuleChain } from '/@/api/tb/ruleChain';
   import { Checkbox } from 'ant-design-vue';
 
+  let generation = 0;
+  function invalidate() {
+    generation++;
+  }
+  function onOpen(open: boolean) {
+    if (!open) invalidate();
+  }
+  onBeforeUnmount(invalidate);
   const emit = defineEmits(['success', 'register']);
 
   const { t } = useI18n('tb');
@@ -65,42 +81,61 @@
     },
   ];
 
-  const [registerForm, { resetFields, setFieldsValue, getFieldsValue, validate }] = useForm({
+  const [registerForm, { resetFields, setFieldsValue, validate }] = useForm({
     labelWidth: 120,
     schemas: inputFormSchemas,
     baseColProps: { lg: 24, md: 24 },
   });
 
   const [registerModal, { setModalProps, closeModal }] = useModalInner(async (data) => {
-    setModalProps({ loading: true });
+    const current = ++generation;
+    setModalProps({ loading: true, confirmLoading: false });
     record.value = { ...data } as RuleChain;
-    await resetFields();
-    if (data?.id?.id) {
-      const res = await getRuleChainById(data.id.id);
-      record.value = (res || {}) as RuleChain;
+    try {
+      await resetFields();
+      if (current !== generation) return;
+      if (data?.id?.id) {
+        const res = await getRuleChainById(data.id.id);
+        if (current !== generation) return;
+        record.value = (res || {}) as RuleChain;
+      }
+      if (current !== generation) return;
+      await setFieldsValue(record.value);
+    } catch {
+      if (current === generation) {
+        showMessage('规则链读取失败，请重新打开', 'error');
+        closeModal();
+      }
+    } finally {
+      if (current === generation) setModalProps({ loading: false });
     }
-
-    setFieldsValue(record.value);
-    setModalProps({ loading: false });
   });
 
   async function handleSubmit() {
+    const current = generation;
     try {
       const data = await validate();
+      if (current !== generation) return;
       setModalProps({ confirmLoading: true });
 
       // console.log('submit', params, data, record);
-      const res = await saveRuleChain({ ...data, id: record.value.id });
+      await saveRuleChain({
+        ...record.value,
+        ...data,
+        id: record.value.id,
+        additionalInfo: { ...record.value.additionalInfo, ...data.additionalInfo },
+      });
+      if (current !== generation) return;
       showMessage(record.value.id?.id ? t('tb.ruleChain.form.editSuccess') : t('tb.ruleChain.form.addSuccess'));
-      setTimeout(closeModal);
+      closeModal();
       emit('success', data);
     } catch (error: any) {
+      if (current !== generation) return;
       if (error && error.errorFields) {
         showMessage(t('common.validateError'));
-      }
-      console.log('error', error);
+      } else showMessage('规则链保存失败，请检查版本是否已变化', 'error');
     } finally {
-      setModalProps({ confirmLoading: false });
+      if (current === generation) setModalProps({ confirmLoading: false });
     }
   }
 </script>

@@ -87,9 +87,12 @@ export function deleteNotification(notificationId: string) {
 }
 // 返回可以使用的 发送消息的方式
 export function getDeliveryMethods() {
-  return defHttp.get<[string]>({
+  return defHttp.get<string[]>({
     url: `/api/notification/deliveryMethods`,
   });
+}
+export function slackConversations(type: string) {
+  return defHttp.get<any[]>({ url: '/api/notification/slack/conversations', params: { type } });
 }
 
 // NotificationRequest

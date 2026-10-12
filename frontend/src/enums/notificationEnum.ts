@@ -62,11 +62,13 @@ export const NOTIFICATION_REQUEST_STATUS_OPTIONS = [
 export enum NotificationRecipientType {
   PLATFORM_USERS = 'PLATFORM_USERS',
   SLACK = 'SLACK',
+  MICROSOFT_TEAMS = 'MICROSOFT_TEAMS',
 }
 
 export const NOTIFICATION_RECIPIENT_TYPE_OPTIONS = [
   { value: NotificationRecipientType.PLATFORM_USERS, label: t('tb.notification.recipientType.PLATFORM_USERS') },
   { value: NotificationRecipientType.SLACK, label: t('tb.notification.recipientType.SLACK') },
+  { value: NotificationRecipientType.MICROSOFT_TEAMS, label: 'Microsoft Teams' },
 ];
 
 export enum NotificationRecipientUsersFilter {

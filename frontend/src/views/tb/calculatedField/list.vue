@@ -3,6 +3,14 @@
     <BasicTable @register="registerTable">
       <template #tableTitle>
         <div class="space-x-2">
+          <a-button
+            v-if="!props.alarmsOnly && props.entityType !== EntityType.CUSTOMER"
+            @click="
+              alarmMode = !alarmMode;
+              reload();
+            "
+            >{{ alarmMode ? '查看计算字段' : '查看报警规则' }}</a-button
+          >
           <a-button type="primary" @click="handleForm({})" v-show="hasPermission(Authority.TENANT_ADMIN)">
             <Icon icon="i-fluent:add-12-filled" /> {{ t('tb.calculatedField.action.add') }}
           </a-button>
@@ -37,7 +45,7 @@
   });
 </script>
 <script lang="ts" setup>
-  import { defineComponent, h, reactive } from 'vue';
+  import { defineComponent, h, reactive, ref } from 'vue';
   import { Icon } from '/@/components/Icon';
   import { BasicTable, BasicColumn, useTable } from '/@/components/Table';
   import { useMessage } from '/@/hooks/web/useMessage';
@@ -46,6 +54,7 @@
   import {
     deleteCalculatedFieldById,
     getCalculatedFieldByEntityId,
+    getCalculatedFields,
     saveCalculatedField,
   } from '/@/api/tb/calculatedField';
   import { usePermission } from '/@/hooks/web/usePermission';
@@ -53,7 +62,8 @@
   import { useModal } from '/@/components/Modal';
   import EventModal from './eventModal.vue';
   import DebugSetting from './debugSetting.vue';
-  import InputForm from './form.vue';
+  import InputForm from './CompleteFieldForm.vue';
+  import { fieldTypeLabels } from '/@/utils/tb/calculatedFieldSchemas';
 
   const { t } = useI18n('tb');
   const { createConfirm, showMessage } = useMessage();
@@ -62,13 +72,15 @@
   const props = defineProps({
     entityType: {
       type: String as PropType<EntityType>,
-      required: true,
+      required: false,
     },
     entityId: {
       type: String,
-      required: true,
+      required: false,
     },
+    alarmsOnly: { type: Boolean, default: false },
   });
+  const alarmMode = ref(props.alarmsOnly || props.entityType === EntityType.CUSTOMER);
 
   const searchParam = reactive({
     textSearch: '',
@@ -88,9 +100,8 @@
       title: t('tb.calculatedField.table.type'),
       dataIndex: 'type',
       key: 'type',
-      sorter: true,
       customRender: ({ value }) => {
-        return value === 'SIMPLE' ? t('tb.calculatedField.form.type_simple') : t('tb.calculatedField.form.type_script');
+        return fieldTypeLabels[value] || value;
       },
       width: 100,
     },
@@ -148,13 +159,20 @@
   const [registerFormModal, { openModal: openFormModal }] = useModal();
   const [registerEventModal, { openModal: openEventModal }] = useModal();
   const [registerTable, { reload }] = useTable({
-    api: (param) => getCalculatedFieldByEntityId({ entityType: props.entityType, id: props.entityId }, param),
+    api: (param) =>
+      props.entityId
+        ? getCalculatedFieldByEntityId(
+            { entityType: props.entityType!, id: props.entityId },
+            { ...param, ...(alarmMode.value ? { type: 'ALARM' } : {}) },
+          )
+        : getCalculatedFields({ ...param, ...(alarmMode.value ? { types: 'ALARM' } : {}) }),
     rowKey: (record) => record.id.id,
     defSort: { sortProperty: 'createdTime', sortOrder: 'DESC' },
     columns: tableColumns,
     actionColumn: actionColumn,
     showTableSetting: true,
     useSearchForm: false,
+    searchInfo: searchParam,
     canResize: true,
   });
 
@@ -166,7 +184,8 @@
     const payload: Recordable = { ...record };
     // 新增时（无 id）拼接 entityId 传给表单
     if (!record?.id) {
-      payload.entityId = { entityType: props.entityType, id: props.entityId };
+      if (props.entityId) payload.entityId = { entityType: props.entityType, id: props.entityId };
+      payload.type = alarmMode.value ? 'ALARM' : 'SIMPLE';
     }
     openFormModal(true, payload);
   }
@@ -195,8 +214,8 @@
         try {
           await deleteCalculatedFieldById(record.id.id);
           showMessage(t('tb.calculatedField.action.deleteSuccess'));
-        } catch (error: any) {
-          console.log(error);
+        } catch {
+          showMessage('删除失败，请重新加载确认状态');
         } finally {
           handleSuccess();
         }

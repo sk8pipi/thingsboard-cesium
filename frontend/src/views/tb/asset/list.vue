@@ -11,6 +11,7 @@
           <a-button type="primary" @click="handleForm({})" v-show="hasPermission(Authority.TENANT_ADMIN)">
             <Icon icon="i-fluent:add-12-filled" /> {{ t('tb.asset.action.add') }}
           </a-button>
+          <a-button v-if="hasPermission(Authority.TENANT_ADMIN)" @click="importOpen = true">CSV 批量导入</a-button>
           <a-input
             v-model:value="searchParam.textSearch"
             :placeholder="t('common.search.searchText')"
@@ -34,6 +35,7 @@
         <Checkbox :checked="record.customerIsPublic" />
       </template>
     </BasicTable>
+    <BulkImportModal v-model:open="importOpen" kind="asset" @success="handleSuccess" />
     <InputForm @register="registerFormModal" @success="handleSuccess" />
     <DetailDrawer
       @register="registerDetailDrawer"
@@ -69,6 +71,7 @@
     assignAssetToPublicCustomer,
   } from '/@/api/tb/asset';
   import InputForm from './form.vue';
+  import BulkImportModal from '../components/BulkImportModal.vue';
   import { usePermission } from '/@/hooks/web/usePermission';
   import DetailDrawer from './detail.vue';
   import AssignCustomer from './assignCustomer.vue';
@@ -76,6 +79,7 @@
   import { assetProfileInfoList } from '/@/api/tb/assetProfile';
   import { router } from '/@/router';
 
+  const importOpen = ref(false);
   const userStore = useUserStore();
 
   const { t } = useI18n('tb');

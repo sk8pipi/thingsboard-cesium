@@ -2,6 +2,7 @@ import type { UserConfig, ConfigEnv } from 'vite';
 import cesium from 'vite-plugin-cesium';
 import { defineConfig, loadEnv } from 'vite';
 import { resolve } from 'node:path';
+import { createOAuth2Proxy } from './build/options/oauth2Proxy';
 import {
   createBuildOptions,
   createCSSOptions,
@@ -35,6 +36,7 @@ export default defineConfig(async ({ command, mode }: ConfigEnv) => {
     plugins: [createVitePlugins(isBuild, viteEnv), cesium()],
     server: {
       proxy: {
+        ...createOAuth2Proxy(env.VITE_TB_OAUTH2_CALLBACK_PATH || '/login/oauth2/code/'),
         // HTTP API
         '/api': {
           target: 'http://localhost:8080',

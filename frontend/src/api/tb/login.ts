@@ -1,6 +1,7 @@
 import { defHttp } from '/@/utils/http/axios';
 import { JwtPair, UserInfo } from '/#/store';
 import { ErrorMessageMode } from '/#/axios';
+import type { AuthPair } from '/@/utils/tb/authFlow';
 
 export interface LoginParams {
   username: string;
@@ -23,13 +24,13 @@ export const publicLoginApi = (params: publicLoginParams, mode: ErrorMessageMode
 };
 
 export const loginApi = (params: LoginParams, mode: ErrorMessageMode = 'message') => {
-  return defHttp.postJson<JwtPair>(
+  return defHttp.postJson<AuthPair>(
     {
       url: '/api/auth/login',
       data: params,
       timeout: 20 * 1000,
     },
-    { errorMessageMode: mode },
+    { errorMessageMode: mode, withToken: false },
   );
 };
 

@@ -156,7 +156,7 @@ const transform: AxiosTransform = {
         errMessage = t('sys.api.apiRequestFailed');
       }
 
-      if (status == 401 && errorCode == 11) {
+      if (status == 401 && errorCode == 11 && config?.requestOptions?.withToken !== false) {
         console.log('Token 到期,刷新获取新的token');
         const userStore = useUserStoreWithOut();
         const refreshToken = userStore.getRefreshToken;

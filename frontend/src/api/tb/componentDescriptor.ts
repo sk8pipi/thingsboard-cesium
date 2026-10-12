@@ -39,6 +39,6 @@ export function getComponentDescriptorList(
 
 export function getComponentDescriptorByClazz(clazz: string) {
   return defHttp.get<ComponentDescriptor>({
-    url: `/api/components/${clazz}`,
+    url: `/api/component/${clazz}`,
   });
 }

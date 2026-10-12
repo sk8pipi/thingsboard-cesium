@@ -36,6 +36,55 @@
         </div>
       </template>
     </BasicTable>
+    <div v-if="eventFilter.eventType === EventType.DEBUG_RULE_NODE" class="flex flex-wrap gap-2 my-3">
+      <Select
+        v-model:value="eventFilter.msgDirectionType"
+        allow-clear
+        placeholder="消息方向"
+        :options="[
+          { value: 'IN', label: '输入' },
+          { value: 'OUT', label: '输出' },
+        ]"
+        style="width: 130px"
+        @change="() => reload()"
+      />
+      <Select
+        v-model:value="errorFilter"
+        allow-clear
+        placeholder="全部 / 错误"
+        :options="[
+          { value: 'true', label: '仅错误' },
+          { value: 'false', label: '正常' },
+        ]"
+        style="width: 130px"
+        @change="() => reload()"
+      />
+      <Input
+        v-model:value="eventFilter.msgType"
+        placeholder="消息类型"
+        style="width: 180px"
+        @press-enter="() => reload()"
+      />
+      <Input
+        v-model:value="eventFilter.relationType"
+        placeholder="关系标签"
+        style="width: 180px"
+        @press-enter="() => reload()"
+      />
+      <Input
+        v-model:value="eventFilter.dataSearch"
+        placeholder="消息内容"
+        style="width: 180px"
+        @press-enter="() => reload()"
+      />
+      <Input
+        v-model:value="eventFilter.metadataSearch"
+        placeholder="元数据"
+        style="width: 180px"
+        @press-enter="() => reload()"
+      />
+      <Button @click="() => reload()">应用过滤</Button>
+    </div>
     <MetaDataModal @register="registerModal" />
   </div>
 </template>
@@ -48,7 +97,7 @@
   import { defineComponent, ref, reactive, unref, computed, h } from 'vue';
   import { Icon } from '/@/components/Icon';
   import { useModal } from '/@/components/Modal';
-  import { RangePicker, Select, Tooltip } from 'ant-design-vue';
+  import { RangePicker, Select, Tooltip, Input, Button } from 'ant-design-vue';
   import { BasicTable, BasicColumn, useTable } from '/@/components/Table';
   import { usePermission } from '/@/hooks/web/usePermission';
   import { useMessage } from '/@/hooks/web/useMessage';
@@ -110,13 +159,14 @@
     }
   });
 
+  const errorFilter = ref<string>();
   const eventFilter = reactive<EventFilter>({
     eventType: entityTypeOptions.value[0].value as EventType,
   });
 
   const searchParam = reactive({
     textSearch: '',
-    timeRange: [dayjs().startOf('D'), dayjs()],
+    timeRange: [dayjs().startOf('D'), dayjs()] as [dayjs.Dayjs, dayjs.Dayjs],
   });
 
   const tableColumns = computed(() => {
@@ -434,7 +484,12 @@
     };
   }
   async function fetchData(param: any) {
-    return await getEvents(props.entityType, props.entityId, unref(eventFilter), param);
+    return await getEvents(
+      props.entityType,
+      props.entityId,
+      { ...unref(eventFilter), isError: errorFilter.value == null ? undefined : errorFilter.value === 'true' },
+      param,
+    );
   }
 
   function handelClear() {
@@ -457,7 +512,7 @@
               startTime: searchParam.timeRange && searchParam.timeRange[0] ? searchParam.timeRange[0].valueOf() : 0,
               endTime: searchParam.timeRange && searchParam.timeRange[1] ? searchParam.timeRange[1].valueOf() : 0,
             },
-            unref(eventFilter),
+            { ...unref(eventFilter), isError: errorFilter.value == null ? undefined : errorFilter.value === 'true' },
           );
           showMessage(t('tb.event.action.clearAllSuccess'));
         } catch (error: any) {

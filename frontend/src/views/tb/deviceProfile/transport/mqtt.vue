@@ -1,6 +1,6 @@
 <template>
   <div class="mqtt-transport-form">
-  <p class="text-xs text-neutral-500">{{ t('tb.deviceProfile.mqtt.enableAdvanced') }}</p>
+    <p class="text-xs text-neutral-500">{{ t('tb.deviceProfile.mqtt.enableAdvanced') }}</p>
     <Form ref="formRef" :model="formState" layout="vertical">
       <Form.Item name="type" :hidden="true">
         <Input v-model:value="formState.type" />
@@ -30,17 +30,29 @@
       >
         <Row :gutter="4">
           <Col :span="8">
-            <Form.Item :label="t('tb.deviceProfile.mqtt.telemetryTopic')" name="deviceTelemetryTopic" :rules="[{ required: true }]">
+            <Form.Item
+              :label="t('tb.deviceProfile.mqtt.telemetryTopic')"
+              name="deviceTelemetryTopic"
+              :rules="[{ required: true }]"
+            >
               <Input v-model:value="formState.deviceTelemetryTopic" size="large" />
             </Form.Item>
           </Col>
           <Col :span="8">
-            <Form.Item :label="t('tb.deviceProfile.mqtt.attributesTopic')" name="deviceAttributesTopic" :rules="[{ required: true }]">
+            <Form.Item
+              :label="t('tb.deviceProfile.mqtt.attributesTopic')"
+              name="deviceAttributesTopic"
+              :rules="[{ required: true }]"
+            >
               <Input v-model:value="formState.deviceAttributesTopic" size="large" />
             </Form.Item>
           </Col>
           <Col :span="8">
-            <Form.Item :label="t('tb.deviceProfile.mqtt.attributesSubscribeTopic')" name="deviceAttributesSubscribeTopic" :rules="[{ required: true }]">
+            <Form.Item
+              :label="t('tb.deviceProfile.mqtt.attributesSubscribeTopic')"
+              name="deviceAttributesSubscribeTopic"
+              :rules="[{ required: true }]"
+            >
               <Input v-model:value="formState.deviceAttributesSubscribeTopic" size="large" />
             </Form.Item>
           </Col>
@@ -144,6 +156,7 @@
 </template>
 <script lang="ts" setup name="MQTTTransportForm">
   import { ref, reactive } from 'vue';
+  import { cloneDeep } from 'lodash-es';
   import { CodeEditor, MODE } from '/@/components/CodeEditor';
   import { FormInstance } from 'ant-design-vue/lib/form';
   import { CollapseContainer } from '/@/components/Container';
@@ -183,8 +196,8 @@
     formState.deviceAttributesTopic = 'v1/devices/me/attributes';
     formState.deviceTelemetryTopic = 'v1/devices/me/telemetry';
     formState.sendAckOnValidationException = false;
-    formState.formStatesparkplug = false;
-    formState.formStatesparkplugAttributesMetricNames = ['Properties/*', 'Device Control/*', 'Node Control/*'];
+    formState.sparkplug = false;
+    formState.sparkplugAttributesMetricNames = ['Properties/*', 'Device Control/*', 'Node Control/*'];
     formState.transportPayloadTypeConfiguration = {
       transportPayloadType: 'JSON', //PROTOBUF
       enableCompatibilityWithJsonPayloadFormat: false,
@@ -219,15 +232,17 @@
   }
 
   async function setConfigFieldsValue(values: any) {
+    Object.keys(formState).forEach((key) => delete formState[key]);
     clear();
     Object.keys(values).forEach((key) => {
-      formState[key] = values[key];
+      formState[key] = cloneDeep(values[key]);
     });
     formState.type = 'MQTT';
   }
 
   async function validate() {
-    return await formRef.value?.validate();
+    await formRef.value?.validate();
+    return cloneDeep(formState);
   }
 
   async function resetFields() {
@@ -239,5 +254,11 @@
     return data;
   }
 
-  defineExpose({ getFieldsValue, validate, resetFields, setFieldsValue: setConfigFieldsValue });
+  defineExpose({
+    getFieldsValue,
+    getDraftValue: () => cloneDeep(formState),
+    validate,
+    resetFields,
+    setFieldsValue: setConfigFieldsValue,
+  });
 </script>

@@ -1,214 +1,84 @@
 <template>
-  <div class="device-profile-provision-form">
-    <BasicForm @register="registerForm">
-    <template #provisionDeviceKey="{ model, field }">
-    <Input
-      v-model:value="model[field]"
-      :placeholder="t('tb.deviceProfile.provision.deviceKeyNamePlaceholder')"
-      style="width: 90%"
+  <div>
+    <Select
+      :value="value.type"
+      :options="PROVISION_TYPE_OPTIONS"
+      style="width: 100%"
+      @change="changeType(String($event))"
+    />
+    <SchemaFields :value="value" :schema="schema" />
+    <Button v-if="['ALLOW_CREATE_NEW_DEVICES', 'CHECK_PRE_PROVISIONED_DEVICES'].includes(value.type)" @click="generate"
+      >生成新的 Key / Secret</Button
     >
-          <template #suffix>
-      <Tooltip :title="t('tb.deviceProfile.common.copy')" v-if="!isEmpty(model[field])">
-              <Icon
-                :icon="'ant-design:copy-outlined'"
-                :size="18"
-                class="cursor-pointer"
-        @click="copyToClipboard(model[field], t('tb.deviceProfile.provision.copyDeviceKeyNameSuccess'))"
-              />
-            </Tooltip>
-      <Tooltip :title="t('tb.deviceProfile.common.generate')">
-              <Icon
-                :icon="'ant-design:reload-outlined'"
-                :size="18"
-                class="cursor-pointer"
-                @click="model[field] = randomSecret(20)"
-              />
-            </Tooltip>
-          </template>
-        </Input>
-      </template>
-      <template #provisionDeviceSecret="{ model, field }">
-    <Input v-model:value="model[field]" :placeholder="t('tb.deviceProfile.provision.deviceKeyPlaceholder')">
-          <template #suffix>
-      <Tooltip :title="t('tb.deviceProfile.common.copy')" v-if="!isEmpty(model[field])">
-              <Icon
-                :icon="'ant-design:copy-outlined'"
-                :size="18"
-                class="cursor-pointer"
-        @click="copyToClipboard(model[field], t('tb.deviceProfile.provision.copyDeviceKeySuccess'))"
-              />
-            </Tooltip>
-      <Tooltip :title="t('tb.deviceProfile.common.generate')">
-              <Icon
-                :icon="'ant-design:reload-outlined'"
-                :size="18"
-                class="cursor-pointer"
-                @click="model[field] = randomSecret(20)"
-              />
-            </Tooltip>
-          </template>
-        </Input>
-      </template>
-      <template #allowCreateNewDevicesByX509Certificate="{ model, field }">
-        <Checkbox v-model:checked="model[field]" />
-    <span class="ml-2">{{ t('tb.deviceProfile.provision.createNewDevices') }}</span>
-    <p class="text-help">{{ t('tb.deviceProfile.provision.createNewDevicesHelp') }}</p>
-      </template>
-    </BasicForm>
+    <Alert
+      v-if="value.type !== 'DISABLED'"
+      message="设备预配使用设备配置中的 Key 和 Secret，设备需向原生 /api/v1/provision 或 MQTT /provision 发起请求。已有密钥仅在显式生成后轮换。"
+      class="my-3"
+    />
   </div>
 </template>
-<script lang="ts" setup name="DeviceProfileProvisionForm">
-  import { ref } from 'vue';
-  import { Icon } from '/@/components/Icon';
-  import { useI18n } from '/@/hooks/web/useI18n';
-  import { isEmpty } from 'lodash-es';
-  import { copyToClipboard } from '/@/utils';
-  import { BasicForm, FormSchema, useForm } from '/@/components/Form';
-  import { PROVISION_TYPE_OPTIONS, ProvisionType } from '/@/enums/deviceEnum';
-  import { Input, Tooltip, Checkbox } from 'ant-design-vue';
-  import { useUserStore } from '/@/store/modules/user';
-
-  const emit = defineEmits(['success', 'register']);
-  const { t } = useI18n('tb');
-  const userStore = useUserStore();
-
-  const currentProvisionType = ref(ProvisionType.DISABLED);
-
-  const inputFormSchemas: FormSchema[] = [
-    {
-      label: t('tb.deviceProfile.provision.strategy'),
-      field: 'type',
-      component: 'Select',
-      defaultValue: ProvisionType.DISABLED,
-      componentProps: {
-        placeholder: t('tb.deviceProfile.transport.typePlaceholder'),
-        options: PROVISION_TYPE_OPTIONS,
-        onChange: handleProvisionTypeChange,
-      },
-      required: true,
-      colProps: { lg: 24, md: 24 },
-    },
-    {
-      label: t('tb.deviceProfile.provision.deviceKeyName'),
-      field: 'provisionDeviceKey',
-      component: 'Input',
-      slot: 'provisionDeviceKey',
-      required: true,
-      colProps: { lg: 12, md: 12 },
-    },
-    {
-      label: t('tb.deviceProfile.provision.deviceKey'),
-      field: 'provisionDeviceSecret',
-      component: 'Input',
-      slot: 'provisionDeviceSecret',
-      required: true,
-      colProps: { lg: 12, md: 12 },
-    },
-    {
-      field: 'allowCreateNewDevicesByX509Certificate',
-      component: 'Checkbox',
-      defaultValue: false,
-      slot: 'allowCreateNewDevicesByX509Certificate',
-      colProps: { lg: 24, md: 24 },
-    },
-    {
-      label: t('tb.deviceProfile.provision.pem'),
-      field: 'certificateValue',
-      component: 'InputTextArea',
-      componentProps: {
-        rows: 4,
-        placeholder: t('tb.deviceProfile.provision.pemPlaceholder'),
-      },
-      required: true,
-      colProps: { lg: 24, md: 24 },
-    },
-    {
-      label: t('tb.deviceProfile.provision.cnRegex'),
-      subLabel: t('tb.deviceProfile.provision.cnRegexSubLabel'),
-      field: 'certificateRegExPattern',
-      component: 'Input',
-      required: true,
-      colProps: { lg: 24, md: 24 },
-    },
-  ];
-
-  const [registerForm, { resetFields, setFieldsValue, updateSchema, getFieldsValue, validate }] = useForm({
-    colon: false,
-    layout: 'vertical',
-    schemas: inputFormSchemas,
-    baseColProps: { lg: 12, md: 24 },
-  });
-
-  async function setConfigFieldsValue(values: any) {
-    await resetFields();
-    handleProvisionTypeChange(values.type || ProvisionType.DISABLED);
-    await setFieldsValue(values);
+<script setup lang="ts">
+  import { ref, computed } from 'vue';
+  import { Select, Button, Alert } from 'ant-design-vue';
+  import { PROVISION_TYPE_OPTIONS } from '/@/enums/deviceEnum';
+  import { randomDeviceSecret } from '/@/utils/tb/deviceOnboarding';
+  import { cloneDraft } from '/@/utils/tb/ruleGraph';
+  import { validateSchema, type Schema } from '/@/utils/tb/schema';
+  import SchemaFields from '../components/SchemaFields.vue';
+  const value = ref<any>({ type: 'DISABLED' });
+  const schema = computed(
+    (): Schema =>
+      value.value.type === 'X509_CERTIFICATE_CHAIN'
+        ? {
+            provisionDeviceSecret: { label: 'PEM 证书链', required: true },
+            certificateRegExPattern: { label: 'CN 正则表达式', required: true },
+            allowCreateNewDevicesByX509Certificate: { label: '允许创建新设备', kind: 'boolean' },
+          }
+        : value.value.type === 'DISABLED'
+          ? {}
+          : {
+              provisionDeviceKey: { label: 'Provision Device Key', required: true },
+              provisionDeviceSecret: { label: 'Provision Device Secret', kind: 'secret', required: true },
+            },
+  );
+  function generate() {
+    value.value.provisionDeviceKey = randomDeviceSecret();
+    value.value.provisionDeviceSecret = randomDeviceSecret();
   }
-
-  defineExpose({ getFieldsValue, validate, resetFields, setFieldsValue: setConfigFieldsValue });
-
-  async function handleProvisionTypeChange(value: ProvisionType) {
-    currentProvisionType.value = value;
-    await updateSchema([
-      {
-        label: t('tb.deviceProfile.provision.deviceKeyName'),
-        field: 'provisionDeviceKey',
-        component: 'Input',
-        defaultValue: randomSecret(20),
-        slot: 'provisionDeviceKey',
-        required: true,
-        ifShow: value == ProvisionType.ALLOW_CREATE_NEW_DEVICES || value == ProvisionType.CHECK_PRE_PROVISIONED_DEVICES,
-        colProps: { lg: 12, md: 12 },
-      },
-      {
-        label: t('tb.deviceProfile.provision.deviceKey'),
-        field: 'provisionDeviceSecret',
-        component: 'Input',
-        defaultValue: randomSecret(20),
-        slot: 'provisionDeviceSecret',
-        required: true,
-        ifShow: value == ProvisionType.ALLOW_CREATE_NEW_DEVICES || value == ProvisionType.CHECK_PRE_PROVISIONED_DEVICES,
-        colProps: { lg: 12, md: 12 },
-      },
-      {
-        field: 'allowCreateNewDevicesByX509Certificate',
-        component: 'Checkbox',
-        defaultValue: false,
-        slot: 'allowCreateNewDevicesByX509Certificate',
-        ifShow: value == ProvisionType.X509_CERTIFICATE_CHAIN,
-        colProps: { lg: 24, md: 24 },
-      },
-      {
-        label: t('tb.deviceProfile.provision.pem'),
-        field: 'certificateValue',
-        component: 'InputTextArea',
-        componentProps: {
-          rows: 4,
-          placeholder: t('tb.deviceProfile.provision.pemPlaceholder'),
-        },
-        required: true,
-        ifShow: value == ProvisionType.X509_CERTIFICATE_CHAIN,
-        colProps: { lg: 24, md: 24 },
-      },
-      {
-        label: t('tb.deviceProfile.provision.cnRegex'),
-        subLabel: t('tb.deviceProfile.provision.cnRegexSubLabel'),
-        field: 'certificateRegExPattern',
-        component: 'Input',
-        required: true,
-        colProps: { lg: 24, md: 24 },
-        ifShow: value == ProvisionType.X509_CERTIFICATE_CHAIN,
-      },
-    ]);
+  function changeType(type: string) {
+    if (type === value.value.type) return;
+    value.value = { type };
+    if (type === 'X509_CERTIFICATE_CHAIN')
+      Object.assign(value.value, { certificateRegExPattern: '(.*)', allowCreateNewDevicesByX509Certificate: true });
+    else if (type !== 'DISABLED') generate();
   }
-
-  function randomSecret(length: number) {
-    let str = '';
-    let chars = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
-    for (let i = 0; i < length; i++) {
-      str += chars.charAt(Math.floor(Math.random() * chars.length));
+  function setFieldsValue(data: any) {
+    value.value = cloneDraft(data || { type: 'DISABLED' });
+    if (
+      value.value.type === 'X509_CERTIFICATE_CHAIN' &&
+      value.value.certificateValue &&
+      !value.value.provisionDeviceSecret
+    )
+      value.value.provisionDeviceSecret = value.value.certificateValue;
+    delete value.value.certificateValue;
+  }
+  function getFieldsValue() {
+    return cloneDraft(value.value);
+  }
+  async function validate() {
+    const errors = validateSchema(value.value, schema.value);
+    if (errors.length) throw new Error(errors[0]);
+    if (value.value.type === 'X509_CERTIFICATE_CHAIN') {
+      try {
+        new RegExp(value.value.certificateRegExPattern);
+      } catch {
+        throw new Error('CN 正则表达式无效');
+      }
     }
-    return str;
+    return getFieldsValue();
   }
+  function resetFields() {
+    value.value = { type: 'DISABLED' };
+  }
+  defineExpose({ setFieldsValue, getFieldsValue, validate, resetFields });
 </script>
-<style lang="less"></style>

@@ -81,6 +81,14 @@ export function importImage() {
   });
 }
 
+export function updateImageContent(type: 'system' | 'tenant', key: string, file: File | Blob) {
+  return defHttp.put<ResourceInfo>({
+    url: `/api/images/${type}/${encodeURIComponent(key)}`,
+    data: { file },
+    headers: { 'Content-type': ContentTypeEnum.FORM_DATA },
+  });
+}
+
 export function updateImagePublicStatus(link: string, isPublic: boolean) {
   return defHttp.put<ResourceInfo>({
     url: `${link}/public/${isPublic}`,

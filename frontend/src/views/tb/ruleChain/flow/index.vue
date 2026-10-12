@@ -11,6 +11,10 @@
     <NodeForm @register="registerNodeModal" @success="handleNodeSuccess" @cancel="handleNodeCancel" />
     <NodeDetail @register="registerNodeDetailDrawer" />
     <Space size="middle" class="fixed bottom-8 right-8 z-50">
+      <Checkbox v-model:checked="updateRelated">同步相关调用链标签</Checkbox>
+      <Button @click="graphRef?.undo()" :disabled="!canUndo">撤销</Button>
+      <Button @click="graphRef?.redo()" :disabled="!canRedo">重做</Button>
+      <Button @click="graphRef?.zoomToFit({ maxScale: 1 })">适应画布</Button>
       <Tooltip :title="t('tb.ruleChain.flow.deleteSelection')">
         <Button
           shape="circle"
@@ -75,9 +79,9 @@
 </template>
 
 <script lang="ts" setup name="ViewsTbRuleChainFLowIndex">
-  import { ref, watch, onMounted } from 'vue';
+  import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
   import { Icon } from '/@/components/Icon';
-  import { Button, Space, Tooltip } from 'ant-design-vue';
+  import { Button, Space, Tooltip, Checkbox } from 'ant-design-vue';
   import { Graph, Cell, CellView, Edge, Node } from '@antv/x6';
   import { register, getTeleport } from '@antv/x6-vue-shape';
   import { Stencil } from '@antv/x6-plugin-stencil';
@@ -89,10 +93,16 @@
   import { History } from '@antv/x6-plugin-history';
   import { useModal } from '/@/components/Modal';
   import { useDrawer } from '/@/components/Drawer';
-  import { onBeforeRouteLeave } from 'vue-router';
+  import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
   import { router } from '/@/router';
   import { isEmpty } from 'lodash-es';
-  import { sleep } from '/@/utils';
+  import {
+    cloneDraft,
+    cloneRuleNode,
+    serializeRuleGraph,
+    convertLegacyConnections,
+    validateRuleMetadata,
+  } from '/@/utils/tb/ruleGraph';
   import RuleChainNode from './node.vue';
   import { useI18n } from '/@/hooks/web/useI18n';
   import NodeForm from './nodeForm.vue';
@@ -109,6 +119,7 @@
     getRuleChainById,
     getRuleChainMetaData,
     saveRuleChainMetaData,
+    getRuleChainOutputLabels,
   } from '/@/api/tb/ruleChain';
   import { COMPONENTS_DESCRIPTOR_TYPE_OPTIONS, ComponentDescriptorType } from '/@/enums/componentEnum';
   import { DebugSettings } from '/#/store';
@@ -175,28 +186,18 @@
 
   const showDeleteButton = ref(false);
   const disableSaveButton = ref(true);
+  const canUndo = ref(false);
+  const canRedo = ref(false);
   const disableDebugButton = ref(true);
   const loading = ref(false);
-
-  async function fetchData() {
-    const ruleChainId = router.currentRoute.value.params.ruleChainId as string;
-    if (isEmpty(ruleChainId)) {
-      console.log(new Error(t('tb.ruleChain.form.ruleChainEmpty')));
-      return;
-    }
-    record.value = await getRuleChainById(ruleChainId);
-  }
-
-  async function fetchMetaData() {
-    if (isEmpty(record.value.id.id)) {
-      console.log(new Error(t('tb.ruleChain.form.ruleChainEmpty')));
-      return;
-    }
-    metaData.value = await getRuleChainMetaData(record.value.id.id);
-  }
+  const updateRelated = ref(true);
+  let stencilRef: Stencil | undefined;
+  let generation = 0;
+  let mounted = false;
+  let rendering = false;
 
   async function fetchComponent() {
-    components.value = await getComponentDescriptorList(
+    return await getComponentDescriptorList(
       [
         ComponentDescriptorType.ENRICHMENT,
         ComponentDescriptorType.FILTER,
@@ -205,14 +206,17 @@
         ComponentDescriptorType.EXTERNAL,
         ComponentDescriptorType.FLOW,
       ],
-      'CORE',
+      record.value.type || 'CORE',
     );
   }
 
   // 初始化编辑器
   async function renderGraph() {
     loading.value = true;
-    await fetchComponent();
+    const current = generation;
+    const descriptors = await fetchComponent();
+    if (current !== generation || !mounted) return;
+    components.value = descriptors;
     const graph = new Graph({
       container: document.getElementById('container')!,
       background: { color: '#F2F7FA' },
@@ -255,6 +259,7 @@
         graphHeight: components.value.filter((comp) => comp.type == item.value).length * 60 + 20,
       })),
     });
+    stencilRef = stencil;
     document.getElementById('stencil')!.appendChild(stencil.container);
 
     COMPONENTS_DESCRIPTOR_TYPE_OPTIONS.forEach((item) => {
@@ -331,10 +336,23 @@
   // 规则节点回显数据 绘制
   async function renderMetaData() {
     loading.value = true;
-    await fetchMetaData();
-    while (isEmpty(graphRef.value)) {
-      await sleep(500);
-    }
+    const current = generation;
+    const id = record.value.id.id;
+    const metadata = await getRuleChainMetaData(id);
+    if (current !== generation || !graphRef.value) return;
+    validateRuleMetadata(metadata);
+    const inputDescriptor = components.value.find(
+      (c) => c.clazz === 'org.thingsboard.rule.engine.flow.TbRuleChainInputNode',
+    );
+    metaData.value = convertLegacyConnections(
+      metadata,
+      inputDescriptor?.configurationDescriptor.nodeDefinition.defaultConfiguration,
+      inputDescriptor?.configurationVersion,
+    );
+    metaData.value!.nodes?.forEach((node, i) => {
+      if (!node.id?.id) node.id = { entityType: 'RULE_NODE', id: `draft-${i}` } as any;
+    });
+    rendering = true;
     //清空画布
     graphRef.value.clearCells();
     // 画根节点
@@ -363,7 +381,23 @@
     if (metaData.value?.nodes && metaData.value?.nodes?.length > 0) {
       // 渲染节点
       metaData.value.nodes.forEach((node) => {
-        const desc = components.value.find((comp) => comp.clazz == node.type);
+        const desc =
+          components.value.find((comp) => comp.clazz == node.type) ||
+          ({
+            name: `${node.type.split('.').pop()}（未安装描述器）`,
+            clazz: node.type,
+            configurationVersion: node.configurationVersion,
+            configurationDescriptor: {
+              nodeDefinition: {
+                inEnabled: true,
+                outEnabled: true,
+                customRelations: true,
+                relationTypes: [],
+                defaultConfiguration: node.configuration,
+                icon: 'ant-design:warning-outlined',
+              },
+            },
+          } as unknown as ComponentDescriptor);
         if (!isEmpty(desc)) {
           let portItems: any[] = [];
           if (desc.configurationDescriptor?.nodeDefinition.inEnabled == true) {
@@ -380,7 +414,7 @@
             width: 200,
             height: 50,
             ports: { items: portItems },
-            data: { descriptor: desc, data: node },
+            data: { descriptor: desc, data: cloneDraft(node) },
           });
         }
       });
@@ -407,9 +441,10 @@
         graphRef.value.addEdges(
           currentConnect.map((item) => ({
             shape: 'rule-edge',
-            source: { cell: metaData.value?.nodes[item.fromIndex].id.id || 'undefined', port: 'out_port' },
-            target: { cell: metaData.value?.nodes[item.toIndex].id.id || 'undefined', port: 'in_port' },
+            source: { cell: metaData.value?.nodes?.[item.fromIndex].id.id || 'undefined', port: 'out_port' },
+            target: { cell: metaData.value?.nodes?.[item.toIndex].id.id || 'undefined', port: 'in_port' },
             label: item.type.join(' / '),
+            data: { labels: [...item.type] },
           })),
         );
       }
@@ -417,12 +452,18 @@
     onNodeChangeData();
     graphRef.value?.cleanSelection();
     graphRef.value?.cleanHistory();
+    rendering = false;
     loading.value = false;
   }
 
   // 校验连接柱是否能 接收连接线
   function validateEdge(this: Graph, args: { edge: Edge; type: Edge.TerminalType; previous: Edge.TerminalData }) {
-    if (args.type == 'target' && args.edge.target.port == 'in_port') {
+    if (args.type == 'target' && args.edge.getTargetPortId() == 'in_port') {
+      if (
+        args.edge.getSourceCellId() === inputNodeId &&
+        this.getOutgoingEdges(inputNodeId)?.some((e) => e.id !== args.edge.id)
+      )
+        return false;
       return true;
     }
     return false;
@@ -447,11 +488,29 @@
   }
 
   // 边连接成功后 弹框
-  function onEdgeConnected({ isNew, edge }) {
-    if (isNew && edge.data.relationTypes && edge.data.relationTypes.length) {
-      //新增
-      openConnectModal(true, { ...edge.data, edgeId: edge.id });
+  async function onEdgeConnected({ isNew, edge }) {
+    if (!isNew || rendering || edge.getSourceCellId() === inputNodeId) return;
+    await editConnection(edge);
+  }
+  async function editConnection(edge: Edge) {
+    const node = graphRef.value?.getCellById(edge.getSourceCellId()) as Node;
+    const definition = node?.data?.descriptor?.configurationDescriptor?.nodeDefinition;
+    let relationTypes = definition?.relationTypes || [];
+    const targetId = node?.data?.data?.configuration?.ruleChainId;
+    if (targetId) {
+      try {
+        relationTypes = await getRuleChainOutputLabels(targetId);
+      } catch {
+        showMessage('无法读取目标规则链输出标签，可手动填写', 'warning');
+      }
     }
+    if (!graphRef.value?.getCellById(edge.id)) return;
+    openConnectModal(true, {
+      customRelations: definition?.customRelations || !relationTypes.length,
+      relationTypes,
+      currentTypes: [...(edge.data?.labels || [])],
+      edgeId: edge.id,
+    });
   }
 
   const [registerConnectModal, { openModal: openConnectModal }] = useModal();
@@ -460,6 +519,8 @@
   function handleConnectSuccess({ edgeId, currentTypes }) {
     if (currentTypes && currentTypes.length > 0) {
       const edge = graphRef.value?.getCellById(edgeId) as Edge;
+      if (!edge) return;
+      edge.setData({ ...edge.data, labels: [...currentTypes] });
       edge.setLabels([{ attrs: { label: { text: currentTypes.join(' / ') } } }]);
     }
   }
@@ -470,10 +531,15 @@
 
   // 节点添加成功
   function onNodeAdded({ node, index, options }) {
-    if (node.id == inputNodeId || node.data.data) {
+    if (rendering || node.id == inputNodeId || node.data.data) {
       return;
     }
-    openNodeModal(true, { ...node.data, ruleChainId: record.value.id, nodeId: node.id });
+    openNodeModal(true, {
+      ...node.data,
+      ruleChainId: record.value.id,
+      ruleChainType: record.value.type,
+      nodeId: node.id,
+    });
   }
 
   const [registerNodeModal, { openModal: openNodeModal }] = useModal();
@@ -488,11 +554,7 @@
   }
 
   function handleNodeCancel({ nodeId }) {
-    if (graphRef.value?.canUndo()) {
-      graphRef.value?.undo();
-    } else {
-      graphRef.value?.removeNode(nodeId);
-    }
+    graphRef.value?.removeNode(nodeId);
   }
 
   const [registerNodeDetailDrawer, { openDrawer: openNodeDetailDrawer }] = useDrawer();
@@ -528,6 +590,7 @@
 
   // 节点选中后 添加删除编辑按钮
   function onNodeSelected({ node }) {
+    if (node.id === inputNodeId) return;
     showDeleteButton.value = true;
     if (graphRef.value?.getSelectedCellCount() == 1) {
       node.addTools([
@@ -619,7 +682,10 @@
           return false;
         } else {
           const debugSettings = node.data?.data?.debugSettings as unknown as DebugSettings;
-          if (debugSettings.allEnabledUntil && debugSettings.allEnabledUntil > Date.now()) {
+          if (
+            debugSettings.allEnabled ||
+            (debugSettings.allEnabledUntil && debugSettings.allEnabledUntil > Date.now())
+          ) {
             return true;
           } else if (debugSettings.failuresEnabled == true) {
             return true;
@@ -630,14 +696,16 @@
       }).length || 0) < 1;
   }
 
-  function onHistoryChange({ cmds }) {
+  function onHistoryChange() {
     disableSaveButton.value = (graphRef.value?.getUndoStackSize() || 0) < 1;
+    canUndo.value = !!graphRef.value?.canUndo();
+    canRedo.value = !!graphRef.value?.canRedo();
   }
 
   function handleDeleteSelection() {
     const selectionCells = graphRef.value?.getSelectedCells();
     if (selectionCells?.length) {
-      graphRef.value?.removeCells(selectionCells);
+      graphRef.value?.removeCells(selectionCells.filter((cell) => cell.id !== inputNodeId));
     }
     graphRef.value?.cleanSelection();
   }
@@ -681,10 +749,15 @@
       });
 
       // 计算偏移量，使得左上角节点移动到目标位置
-      const dx = x ? x - minX : 35;
-      const dy = y ? y - minY : 35;
+      const dx = x !== undefined ? x - minX : 35;
+      const dy = y !== undefined ? y - minY : 35;
       // 使用计算出的偏移量进行粘贴
       const pastedCells = graph.paste({ offset: { dx, dy } });
+      pastedCells
+        .filter((c) => c.isNode() && c.data?.data)
+        .forEach((c) => {
+          c.setData({ ...c.data, data: cloneRuleNode(c.data.data) });
+        });
       graph.cleanSelection();
       graph.select(pastedCells);
     }
@@ -709,7 +782,13 @@
           label: t('tb.ruleChain.flow.edit'),
           icon: 'i-clarity:note-edit-line',
           divider: true,
-          handler: () => openNodeModal(true, { ...node.data, ruleChainId: record.value.id, nodeId: node.id }),
+          handler: () =>
+            openNodeModal(true, {
+              ...node.data,
+              ruleChainId: record.value.id,
+              ruleChainType: record.value.type,
+              nodeId: node.id,
+            }),
         },
         {
           label: `${t('common.copyText')} (Ctrl+C)`,
@@ -770,13 +849,13 @@
     }
     let data = edge.data;
     if (data == undefined) {
-      const node = graphRef.value?.getCellById(edge.source.cell) as Node;
+      const node = graphRef.value?.getCellById(edge.getSourceCellId()) as Node;
       data = {
         customRelations: node.data.descriptor.configurationDescriptor.nodeDefinition?.customRelations,
         relationTypes: node.data.descriptor.configurationDescriptor.nodeDefinition?.relationTypes,
       };
     }
-    data.currentTypes = edge.labels[0].attrs?.label?.text.split(' / ');
+    data = { ...data, currentTypes: [...(edge.data?.labels || [])] };
     createContextMenu({
       event: e,
       items: [
@@ -784,7 +863,7 @@
           label: t('tb.ruleChain.flow.edit'),
           icon: 'i-clarity:note-edit-line',
           divider: true,
-          handler: () => openConnectModal(true, { ...data, edgeId: edge.id }),
+          handler: () => editConnection(edge),
         },
         {
           label: `${t('common.copyText')} (Ctrl+C)`,
@@ -803,88 +882,84 @@
   }
 
   async function handleSave() {
+    if (loading.value || !graphRef.value || !metaData.value) return;
+    const current = generation;
     loading.value = true;
-    const jsonData = graphRef.value?.toJSON();
-    if (jsonData) {
-      const cells = jsonData.cells;
-      const nodes = cells
-        .filter((cell) => cell.shape == 'rule-chain-node' && cell.data.data)
-        .map((cell) => {
-          const additionalInfo = {
-            ...cell.data.data.additionalInfo,
-            layoutX: cell.position.x,
-            layoutY: cell.position.y,
-          };
-          return { ...cell.data.data, additionalInfo: additionalInfo, nodeId: cell.id };
-        });
-
-      const connections: Array<any> = [];
-      let firstNodeIndex = -1;
-
-      cells.forEach((cell) => {
-        if (cell.shape == 'rule-edge' && cell.target && cell.source) {
-          if (cell.source.cell == inputNodeId) {
-            firstNodeIndex = nodes.findIndex((node) => node.nodeId == cell.target.cell);
-          }
-          if (cell.labels && cell.labels && cell.labels[0].attrs?.label?.text) {
-            const labels = cell.labels[0].attrs?.label?.text.split(' / ');
-            labels.forEach((label) => {
-              const fromIndex = nodes.findIndex((node) => node.nodeId == cell.source.cell);
-              const toIndex = nodes.findIndex((node) => node.nodeId == cell.target.cell);
-              connections.push({ fromIndex: fromIndex, toIndex: toIndex, type: label });
-            });
-          }
-        }
-      });
-      try {
-        const metaData = {
-          ruleChainId: record.value.id,
-          firstNodeIndex: firstNodeIndex >= 0 ? firstNodeIndex : null,
-          nodes: nodes.length > 0 ? nodes : null,
-          connections: connections.length > 0 ? connections : null,
-          ruleChainConnections: null,
-        };
-        const res = await saveRuleChainMetaData(metaData);
-        showMessage(t('tb.ruleChain.flow.saveSuccess'));
-        renderMetaData();
-      } catch (error: any) {
-        if (error && error.errorFields) {
-          showMessage(t('common.validateError'));
-        }
-        console.log('error', error);
-      } finally {
+    try {
+      const draft = serializeRuleGraph(metaData.value, graphRef.value.toJSON().cells, inputNodeId);
+      await saveRuleChainMetaData(draft, updateRelated.value);
+      if (current !== generation) return;
+      await renderMetaData();
+      showMessage(t('tb.ruleChain.flow.saveSuccess'));
+    } catch (error: any) {
+      if (current !== generation) return;
+      showMessage(
+        error?.response?.status === 409
+          ? '规则链已被其他人修改，请重新加载后再编辑'
+          : error?.message || '规则链保存失败，草稿已保留',
+        'error',
+      );
+    } finally {
+      if (current === generation) {
+        rendering = false;
         loading.value = false;
       }
     }
   }
 
-  onBeforeRouteLeave((_to, _from, next) => {
-    if (disableSaveButton.value == true) {
-      return next();
-    }
+  function confirmLeave(_to, _from, next) {
+    if (disableSaveButton.value) return next();
     createConfirm({
       iconType: 'warning',
       title: t('tb.ruleChain.flow.unsavedChanges'),
       content: t('tb.ruleChain.flow.unsavedChangesContent'),
       okText: t('common.okText'),
-      okButtonProps: { type: 'primary' },
       onOk: () => next(),
+      onCancel: () => next(false),
     });
-  });
+  }
+  onBeforeRouteLeave(confirmLeave);
+  onBeforeRouteUpdate(confirmLeave);
 
-  // 初始化编辑器
-  onMounted(async () => {
-    await renderGraph();
-  });
-
-  watch(
-    () => router.currentRoute.value.params.ruleChainId,
-    async () => {
-      await fetchData();
+  async function loadEditor() {
+    if (!mounted) return;
+    const current = ++generation;
+    const id = router.currentRoute.value.params.ruleChainId as string;
+    loading.value = true;
+    rendering = false;
+    canUndo.value = false;
+    canRedo.value = false;
+    try {
+      const chain = await getRuleChainById(id);
+      if (current !== generation) return;
+      graphRef.value?.dispose();
+      stencilRef?.dispose();
+      graphRef.value = undefined;
+      record.value = chain;
+      await renderGraph();
+      if (current !== generation) return;
       await renderMetaData();
-    },
-    { immediate: true },
-  );
+    } catch {
+      if (current === generation) showMessage('规则链加载失败，请刷新重试', 'error');
+    } finally {
+      if (current === generation) {
+        rendering = false;
+        loading.value = false;
+      }
+    }
+  }
+  onMounted(() => {
+    mounted = true;
+    loadEditor();
+  });
+  watch(() => router.currentRoute.value.params.ruleChainId, loadEditor);
+  onBeforeUnmount(() => {
+    mounted = false;
+    generation++;
+    stencilRef?.dispose();
+    graphRef.value?.dispose();
+    graphRef.value = undefined;
+  });
 </script>
 <style lang="less">
   .rule-chain-edit {

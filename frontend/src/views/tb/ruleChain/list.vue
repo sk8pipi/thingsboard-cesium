@@ -11,11 +11,21 @@
           <a-button type="primary" @click="handleForm({})">
             <Icon icon="i-fluent:add-12-filled" /> {{ t('tb.ruleChain.action.add') }}
           </a-button>
+          <a-button @click="manage()">导入 / 批量导出 / 默认模板</a-button>
+          <Select
+            v-model:value="chainType"
+            :options="[
+              { value: 'CORE', label: '核心规则链' },
+              { value: 'EDGE', label: '边缘规则链模板' },
+            ]"
+            style="width: 180px"
+            @change="() => reload()"
+          />
           <a-input
             v-model:value="searchParam.textSearch"
             :placeholder="t('common.search.searchText')"
             allow-clear
-            @change="reload"
+            @change="() => reload()"
             style="width: 240px"
           >
             <template #suffix>
@@ -36,6 +46,7 @@
         <Checkbox :checked="record.root" />
       </template>
     </BasicTable>
+    <Management v-model:open="managementOpen" :record="managementRecord" @success="() => reload()" />
     <InputForm @register="registerModal" @success="handleSuccess" />
   </div>
 </template>
@@ -45,16 +56,25 @@
   });
 </script>
 <script lang="ts" setup>
-  import { defineComponent, reactive } from 'vue';
+  import { defineComponent, reactive, ref } from 'vue';
   import { useI18n } from '/@/hooks/web/useI18n';
   import { useModal } from '/@/components/Modal';
   import { BasicTable, BasicColumn, useTable } from '/@/components/Table';
   import { useMessage } from '/@/hooks/web/useMessage';
   import { Icon } from '/@/components/Icon';
   import { router } from '/@/router';
-  import { Checkbox } from 'ant-design-vue';
-  import { ruleChainList, setRootRuleChain, deleteRuleChain } from '/@/api/tb/ruleChain';
+  import { Checkbox, Select } from 'ant-design-vue';
+  import {
+    ruleChainList,
+    setRootRuleChain,
+    deleteRuleChain,
+    setEdgeTemplateRoot,
+    autoAssignRuleChain,
+    autoAssignRuleChains,
+  } from '/@/api/tb/ruleChain';
   import InputForm from './form.vue';
+
+  import Management from './Management.vue';
 
   const { t } = useI18n('tb');
   const { createConfirm, showMessage } = useMessage();
@@ -62,7 +82,22 @@
   const getTitle = {
     value: router.currentRoute.value.meta.title || t('tb.ruleChain.title'),
   };
-
+  const managementOpen = ref(false),
+    managementRecord = ref<any>();
+  const chainType = ref<'CORE' | 'EDGE'>('CORE');
+  const autoAssigned = ref<string[]>([]);
+  function manage(record?: any) {
+    managementRecord.value = record;
+    managementOpen.value = true;
+  }
+  async function toggleAuto(record: any) {
+    try {
+      await autoAssignRuleChain(record.id.id, !autoAssigned.value.includes(record.id.id));
+      reload();
+    } catch {
+      showMessage('边缘自动分配设置失败', 'error');
+    }
+  }
   const searchParam = reactive({
     textSearch: '',
   });
@@ -113,8 +148,15 @@
   ];
 
   const actionColumn: BasicColumn = {
-    width: 160,
+    width: 250,
     actions: (record: Recordable) => [
+      { icon: 'ant-design:copy-outlined', title: '克隆 / 导出 / 边缘分配', onClick: () => manage(record) },
+      {
+        icon: 'ant-design:cloud-sync-outlined',
+        title: autoAssigned.value.includes(record.id.id) ? '取消边缘自动分配' : '边缘自动分配',
+        ifShow: chainType.value === 'EDGE',
+        onClick: () => toggleAuto(record),
+      },
       {
         icon: 'ant-design:flag-outlined',
         disabled: record.root == true,
@@ -140,7 +182,11 @@
   const [registerModal, { openModal }] = useModal();
   const [registerTable, { reload }] = useTable({
     rowKey: (record) => record.id.id,
-    api: (arg) => ruleChainList(arg, 'CORE'),
+    api: async (arg) => {
+      const page = await ruleChainList(arg, chainType.value);
+      if (chainType.value === 'EDGE') autoAssigned.value = (await autoAssignRuleChains()).map((c) => c.id.id);
+      return page;
+    },
     beforeFetch: wrapFetchParams,
     defSort: { sortProperty: 'createdTime', sortOrder: 'DESC' },
     columns: tableColumns,
@@ -155,7 +201,7 @@
   }
 
   function handleForm(record: Recordable) {
-    openModal(true, record);
+    openModal(true, { type: chainType.value, ...record });
   }
 
   async function handleDelete(record: Recordable) {
@@ -173,8 +219,8 @@
         try {
           await deleteRuleChain(record.id.id);
           showMessage(t('tb.ruleChain.action.deleteSuccess'));
-        } catch (error: any) {
-          console.log(error);
+        } catch {
+          showMessage('规则链删除失败，请检查权限与引用关系', 'error');
         } finally {
           handleSuccess();
         }
@@ -199,10 +245,11 @@
       okText: t('tb.ruleChain.action.confirm'),
       onOk: async () => {
         try {
-          await setRootRuleChain(record.id.id);
+          if (record.type === 'EDGE') await setEdgeTemplateRoot(record.id.id);
+          else await setRootRuleChain(record.id.id);
           showMessage(t('tb.ruleChain.action.setRootSuccess'));
-        } catch (error: any) {
-          console.log(error);
+        } catch {
+          showMessage('根规则链设置失败，请检查权限与链类型', 'error');
         } finally {
           handleSuccess();
         }

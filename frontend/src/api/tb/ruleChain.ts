@@ -29,13 +29,18 @@ export interface RuleNode extends BasicModel<EntityType.RULE_NODE> {
 }
 
 export interface RuleChainMetaData {
+  version?: number;
+  [key: string]: any;
   ruleChainId?: EntityId<EntityType.RULE_CHAIN>;
   firstNodeIndex?: number;
-  nodes?: [RuleNode];
-  connections?: [{ fromIndex: number; toIndex: number; type: string }];
-  ruleChainConnections?: [
-    { fromIndex: number; type: string; targetRuleChainId: EntityId<EntityType.RULE_CHAIN>; additionalInfo: Recordable },
-  ];
+  nodes?: RuleNode[];
+  connections?: { fromIndex: number; toIndex: number; type: string }[];
+  ruleChainConnections?: {
+    fromIndex: number;
+    type: string;
+    targetRuleChainId: EntityId<EntityType.RULE_CHAIN>;
+    additionalInfo: Recordable;
+  }[];
 }
 
 export interface RuleChainOutputLabelsUsage {
@@ -43,7 +48,7 @@ export interface RuleChainOutputLabelsUsage {
   ruleNodeId?: EntityId<EntityType.RULE_NODE>;
   ruleChainName?: string;
   ruleNodeName?: string;
-  labels?: [string];
+  labels?: string[];
 }
 export function ruleChainList(params: BasicQuery, type?: 'CORE' | 'EDGE') {
   return defHttp.get<Page<RuleChain>>({
@@ -68,7 +73,7 @@ export function saveRuleChain(data: RuleChain | any) {
 export function setDefaultRuleChain(name: string) {
   return defHttp.postJson<RuleChain>({
     url: '/api/ruleChain/device/default',
-    params: { name: name },
+    data: { name },
   });
 }
 
@@ -85,13 +90,13 @@ export function deleteRuleChain(ruleChainId: string) {
 }
 
 export function getRuleChainOutputLabels(ruleChainId: string) {
-  return defHttp.get<[string]>({
+  return defHttp.get<string[]>({
     url: `/api/ruleChain/${ruleChainId}/output/labels`,
   });
 }
 
 export function getRuleChainOutputLabelsUsage(ruleChainId: string) {
-  return defHttp.get<[RuleChainOutputLabelsUsage]>({
+  return defHttp.get<RuleChainOutputLabelsUsage[]>({
     url: `/api/ruleChain/${ruleChainId}/output/labels/usage`,
   });
 }
@@ -128,4 +133,28 @@ export function testScript(scriptLang: 'JS' | 'TBEL', inputParams: any) {
     params: { scriptLang },
     data: inputParams,
   });
+}
+
+export function setEdgeTemplateRoot(id: string) {
+  return defHttp.post<RuleChain>({ url: `/api/ruleChain/${id}/edgeTemplateRoot` });
+}
+export function autoAssignRuleChain(id: string, enabled: boolean) {
+  const config = { url: `/api/ruleChain/${id}/autoAssignToEdge` };
+  return enabled ? defHttp.post<RuleChain>(config) : defHttp.delete<RuleChain>(config);
+}
+export function autoAssignRuleChains() {
+  return defHttp.get<RuleChain[]>({ url: '/api/ruleChain/autoAssignToEdgeRuleChains' });
+}
+export function assignRuleChainToEdge(edgeId: string, id: string, assign: boolean) {
+  const config = { url: `/api/edge/${edgeId}/ruleChain/${id}` };
+  return assign ? defHttp.post<RuleChain>(config) : defHttp.delete<RuleChain>(config);
+}
+export function exportRuleChains(limit: number) {
+  return defHttp.get<{ ruleChains: RuleChain[]; metadata: RuleChainMetaData[] }>({
+    url: '/api/ruleChains/export',
+    params: { limit },
+  });
+}
+export function importRuleChains(data: any, overwrite: boolean) {
+  return defHttp.postJson<any[]>({ url: '/api/ruleChains/import', params: { overwrite }, data });
 }
