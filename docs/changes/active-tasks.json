@@ -1,27 +1,32 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-10-12",
+  "updatedAt": "2026-12-06",
   "tasks": [
     {
-      "taskId": "tb43-daily-management",
-      "name": "ThingsBoard 4.3 管理功能迁移",
+      "taskId": "tb43-full-migration-audit",
+      "name": "ThingsBoard 4.3 全功能移植统计",
       "status": "待人工提交",
       "owner": "主 Agent",
-      "taskDirectory": "docs/changes/tb43-daily-management",
+      "taskDirectory": "docs/changes/tb43-full-migration-audit",
       "worktree": ".",
       "fileScopes": [
-        "frontend/src",
-        "frontend/tests",
-        "frontend/build/options/oauth2Proxy.ts",
-        "frontend/vite.config.ts",
-        "docs/ai/project-architecture.md",
-        "docs/ai/vue-widget-library-architecture.md",
-        "docs/changes/tb43-daily-management",
-        "docs/changes/active-tasks.json",
-        "docs/changes/monitor-video-binding/delivery.md"
+        "docs/changes/tb43-full-migration-audit",
+        "docs/changes/tb43-daily-management/delivery.md",
+        "docs/changes/active-tasks.json"
       ],
       "sharedResources": [],
       "lastUpdated": "2026-10-12"
+    },
+    {
+      "taskId": "map-underground-view",
+      "name": "大屏场景配置和地下视图",
+      "status": "待人工提交",
+      "owner": "主 Agent",
+      "taskDirectory": "docs/changes/map-underground-view",
+      "worktree": ".",
+      "fileScopes": ["docs/changes/map-underground-view", "frontend/src/views/tb/map", "frontend/tests/mapScenePageConfig.test.ts", "frontend/tests/mapModelAnchorEditor.test.ts", "frontend/tests/mapUndergroundWebgl.cjs", "frontend/public/oilfield-demo", "frontend/scripts/export-oilfield-tiles.cjs", "docs/ai/map-scene-page-architecture.md", "docs/ai/architecture-index.md", "docs/ai/map-model-anchor-architecture.md"],
+      "sharedResources": [],
+      "lastUpdated": "2026-12-06"
     }
   ]
 }

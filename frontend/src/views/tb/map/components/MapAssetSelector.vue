@@ -120,13 +120,15 @@
         }"
         type="button"
         :title="triggerTitle"
-        aria-label="按资产显示点位"
+        :aria-label="label || '按资产显示点位'"
       >
         <Icon
           :icon="resolving || catalogLoading ? 'ant-design:loading-outlined' : 'ant-design:apartment-outlined'"
           :size="18"
         />
-        <span class="map-asset-selector__trigger-name">{{ selectedAssetName }}</span>
+        <span class="map-asset-selector__trigger-name">{{
+          selectedAssetId ? selectedAssetName : label || selectedAssetName
+        }}</span>
         <span class="map-asset-selector__trigger-count">{{ visiblePointCount }}/{{ totalPointCount }}</span>
         <Icon icon="ant-design:down-outlined" :size="12" />
       </button>
@@ -154,6 +156,7 @@
   const props = withDefaults(
     defineProps<{
       assets?: readonly MapAssetSelectorOption[];
+      label?: string;
       tree?: readonly MapAssetTreeNode[];
       warning?: string;
       selectedAssetId?: string;

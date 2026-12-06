@@ -1,0 +1,78 @@
+// 冻结人工源码判定，重算清单；不执行被审计代码或业务请求。
+const fs = require('fs');
+const path = require('path');
+const root = path.resolve(__dirname, '../../..');
+const prefixes = { C: 'backend/application/src/main/java/org/thingsboard/server/controller/', H: 'backend/ui-ngx/src/app/', V: 'frontend/src/' };
+function evidence(value) { return value.replace(/^([CHV])\//, (_, key) => prefixes[key]); }
+function section(label, rows) {
+  return rows.map(([id, name, module, status, nativeEvidence, vueEvidence, gap = '']) => ({ id, name, module, status, nativeEvidence: evidence(nativeEvidence), vueEvidence: evidence(vueEvidence), gap, validation: '源码对照；本次未运行真实服务验收', section: label }));
+}
+const er = section('实体与规则', [
+['er01','设备列表、搜索与配置筛选','设备','full','C/DeviceController.java:392','V/views/tb/device/list.vue:256'],
+['er02','设备创建、编辑、查看与单项删除','设备','full','H/modules/home/pages/device/device.component.ts:87','V/views/tb/device/form.vue:286'],
+['er03','设备CSV映射导入和更新','设备','full','H/modules/home/pages/device/devices-table-config.resolver.ts:453','V/views/tb/device/list.vue:45'],
+['er04','设备客户分配、解除与公开','设备','full','C/DeviceController.java:266','V/views/tb/device/list.vue:310'],
+['er05','设备多选批量删除与客户归属','设备','missing','H/modules/home/pages/device/devices-table-config.resolver.ts:120','V/views/tb/device/list.vue:282','无行选择与批量动作'],
+['er06','Token/MQTT Basic/X509/LwM2M凭证管理','设备接入','full','H/modules/home/pages/device/devices-table-config.resolver.ts:315','V/views/tb/device/CredentialFields.vue:1'],
+['er07','设备接入命令与连接检查','设备接入','full','H/modules/home/pages/device/devices-table-config.resolver.ts:85','V/views/tb/device/Connectivity.vue:95'],
+['er08','认领与解除认领','设备接入','full','C/DeviceController.java:585','V/views/tb/device/Assignment.vue:146'],
+['er09','设备租户转移','设备','full','C/DeviceController.java:674','V/views/tb/device/Assignment.vue:154'],
+['er10','单向、双向及持久RPC发送','RPC','full','C/RpcV2Controller.java:127','V/views/tb/device/rpcSend.vue:29'],
+['er11','持久RPC状态、详情与删除','RPC','partial','C/RpcV2Controller.java:170','V/views/tb/device/PersistentRpc.vue:53','Vue提供DELETED筛选，原生接口明确拒绝并返回400'],
+['er12','资产列表、搜索与配置筛选','资产','full','C/AssetController.java:250','V/views/tb/asset/list.vue:204'],
+['er13','资产创建、编辑、查看与单项删除','资产','full','C/AssetController.java:146','V/views/tb/asset/form.vue:28'],
+['er14','资产CSV映射导入和更新','资产','full','H/modules/home/pages/asset/assets-table-config.resolver.ts:335','V/views/tb/asset/list.vue:38'],
+['er15','资产客户分配、解除与公开','资产','full','C/AssetController.java:175','V/views/tb/asset/list.vue:251'],
+['er16','资产多选批量删除与客户归属','资产','missing','H/modules/home/pages/asset/assets-table-config.resolver.ts:264','V/views/tb/asset/list.vue:227','无多选批量动作'],
+['er17','实体视图列表、搜索与分页','实体视图','full','C/EntityViewController.java:318','V/views/tb/entityView/list.vue:193'],
+['er18','实体视图创建编辑、源实体/字段/时间范围','实体视图','full','H/modules/home/pages/entity-view/entity-view.component.ts:1','V/views/tb/entityView/form.vue:31'],
+['er19','实体视图单项删除、客户分配与公开','实体视图','full','C/EntityViewController.java:185','V/views/tb/entityView/list.vue:213'],
+['er20','实体视图多选批量删除与客户归属','实体视图','missing','H/modules/home/pages/entity-view/entity-views-table-config.resolver.ts:94','V/views/tb/entityView/list.vue:213','无多选批量动作'],
+['er21','设备配置生命周期/默认/规则链/队列/仪表盘关联','设备配置','full','H/modules/home/pages/device-profile/device-profiles-table-config.resolver.ts:111','V/views/tb/deviceProfile/form.vue:386'],
+['er22','设备配置JSON导入导出','设备配置','missing','H/modules/home/pages/device-profile/device-profiles-table-config.resolver.ts:193','V/views/tb/deviceProfile/list.vue:144','无可达入口'],
+['er23','MQTT配置协议、主题与载荷','设备配置','partial','H/modules/home/components/profile/device-profile.component.ts:1','V/views/tb/deviceProfile/transport/mqtt.vue:1','特殊载荷与全部策略契约未逐项确认'],
+['er24','CoAP配置、Protobuf与电源模式','设备配置','partial','H/modules/home/components/profile/device-profile.component.ts:1','V/views/tb/deviceProfile/transport/coap.vue:9','全部设备类型和高级契约完整性待核验'],
+['er25','LwM2M映射/Observe/Bootstrap','设备配置','partial','H/modules/home/components/profile/device-profile.component.ts:1','V/utils/tb/transportSchemas.ts:111','对象模型辅助操作与完整资源编辑契约待核验'],
+['er26','SNMP通信组与OID映射','设备配置','partial','H/modules/home/components/profile/device-profile.component.ts:1','V/utils/tb/transportSchemas.ts:11','全部原生配置契约待逐项核验'],
+['er27','Key Secret/X509设备预配','设备接入','full','H/modules/home/components/profile/device-profile-provision-configuration.component.ts:1','V/views/tb/deviceProfile/provisionForm.vue:31'],
+['er28','设备配置旧报警规则条件/计划/详情/传播','设备配置','partial','H/modules/home/components/profile/device-profile.component.ts:1','V/views/tb/deviceProfile/alarm/alarmForm.vue:62','复杂条件、动态计划与详情脚本完整性待核验'],
+['er29','资产配置生命周期/默认/规则链/队列/仪表盘关联','资产配置','full','H/modules/home/components/profile/asset-profile.component.ts:68','V/views/tb/assetProfile/form.vue:99'],
+['er30','资产配置JSON导入导出','资产配置','missing','H/modules/home/pages/asset-profile/asset-profiles-table-config.resolver.ts:156','V/views/tb/assetProfile/list.vue:111','无可达入口'],
+['er31','通用属性作用域查询与类型化增改删','通用实体数据','full','H/modules/home/components/attribute/attribute-table.component.ts:316','V/views/tb/telemetry/attributeFrom.vue:108'],
+['er32','通用属性多选批量删除','通用实体数据','missing','H/modules/home/components/attribute/attribute-table.component.ts:474','V/views/tb/telemetry/index.vue:429','只有单键删除'],
+['er33','最新遥测实时订阅与REST回退','通用实体数据','partial','C/TelemetryController.java:822','V/views/tb/telemetry/index.vue:371','回退读data[0]，后端实际返回TsData数组'],
+['er34','历史遥测图表/时间/聚合/数量查询','通用实体数据','partial','H/modules/home/components/attribute/attribute-table.component.ts:91','V/views/tb/telemetry/timeseriesChart.vue:130','2小时与30天的毫秒常量错误'],
+['er35','遥测范围删除/重写最新/保留最新','通用实体数据','partial','H/modules/home/components/attribute/attribute-table.component.ts:435','V/views/tb/telemetry/delete.vue:67','缺deleteLatest=false与多键选择'],
+['er36','关系方向查询、附加信息和增改删','通用实体数据','full','H/modules/home/components/relation/relation-dialog.component.ts:88','V/views/tb/relation/form.vue:245'],
+['er37','关系多目标创建与多选删除','通用实体数据','partial','H/modules/home/components/relation/relation-dialog.component.ts:139','V/views/tb/relation/list.vue:245','单目标/单项已实现，多目标/多选完整性未确认'],
+['er38','实体事件筛选、详情与范围清理','通用实体数据','full','H/modules/home/components/event/event-table.component.ts:1','V/views/tb/event/index.vue:474'],
+['er39','报警列表及时间/状态/等级/类型/委托人筛选','报警','partial','H/shared/models/alarm.models.ts:347','V/views/tb/alarm/list.vue:217','typeList和assigneeId固定为空'],
+['er40','报警详情与单项删除','报警','full','H/modules/home/components/alarm/alarm-details-dialog.component.ts:1','V/views/tb/alarm/detail.vue:179'],
+['er41','报警单项确认与清除','报警','full','H/modules/home/components/alarm/alarm-table-config.ts:158','V/views/tb/alarm/detail.vue:313'],
+['er42','报警分配与解除委托','报警','full','H/modules/home/components/alarm/alarm-table-config.ts:268','V/views/tb/alarm/detail.vue:342'],
+['er43','报警评论历史/增改删','报警','full','H/modules/home/components/alarm/alarm-details-dialog.component.ts:1','V/views/tb/alarm/detail.vue:266'],
+['er44','报警多选确认/清除/删除','报警','missing','H/modules/home/components/alarm/alarm-table-config.ts:158','V/views/tb/alarm/list.vue:164','只有单项操作'],
+['er45','规则链列表与创建编辑详情删除','规则链','full','H/modules/home/pages/rulechain/rulechains-table-config.resolver.ts:110','V/views/tb/ruleChain/list.vue:203'],
+['er46','根链与默认设备规则链模板','规则链','full','H/modules/home/pages/rulechain/rulechains-table-config.resolver.ts:235','V/views/tb/ruleChain/list.vue:239'],
+['er47','规则链单链/批量JSON导入导出','规则链','full','H/modules/home/pages/rulechain/rulechains-table-config.resolver.ts:291','V/views/tb/ruleChain/Management.vue:174'],
+['er49','规则图节点/标签/布局/复制/撤销/保存','规则链','full','H/modules/home/pages/rulechain/rulechain-page.component.ts:1551','V/views/tb/ruleChain/flow/index.vue:884'],
+['er50','CE节点库及全部原生配置字段','规则链','partial','H/modules/home/pages/rulechain/rule-node-config.component.ts:1','V/utils/tb/nodeSchemas.ts:6','默认值推导与JSON fallback不能证明全部空集合/特殊配置覆盖'],
+['er51','节点调试设置/事件/重置','规则链','full','H/modules/home/pages/rulechain/rulechain-page.component.ts:1681','V/views/tb/ruleChain/flow/index.vue:720'],
+['er52','节点JS/TBEL测试与事件样例','规则链','full','H/modules/home/pages/rulechain/rule-node-config.component.ts:1','V/views/tb/ruleChain/flow/components/TestScriptModal.vue:264'],
+['er53','规则图内新建嵌套链','规则链','missing','H/modules/home/pages/rulechain/rulechain-page.component.ts:1915','V/views/tb/ruleChain/flow/index.vue:768','只有选择既有调用链，没有图内新建动作'],
+['er54','计算字段生命周期和实体关联','计算字段','full','H/modules/home/components/calculated-fields/calculated-fields-table-config.ts:115','V/views/tb/calculatedField/CompleteFieldForm.vue:146'],
+['er55','SIMPLE表达式字段/参数/输出','计算字段','full','H/shared/models/calculated-field.models.ts:135','V/utils/tb/calculatedFieldSchemas.ts:300'],
+['er56','SCRIPT TBEL字段/参数/输出','计算字段','full','H/shared/models/calculated-field.models.ts:143','V/utils/tb/calculatedFieldSchemas.ts:300'],
+['er57','PROPAGATION关系传播字段','计算字段','full','H/shared/models/calculated-field.models.ts:183','V/utils/tb/calculatedFieldSchemas.ts:304'],
+['er58','GEOFENCING动态来源与围栏组','计算字段','partial','H/shared/models/calculated-field.models.ts:150','V/utils/tb/calculatedFieldSchemas.ts:340','动态来源/辅助编辑和完整约束待核验'],
+['er59','关联实体及时间序列聚合字段','计算字段','partial','H/shared/models/calculated-field.models.ts:158','V/utils/tb/calculatedFieldSchemas.ts:309','动态参数及全部聚合约束待核验'],
+['er60','4.3 ALARM规则条件/计划/详情/传播','报警规则','partial','H/shared/models/calculated-field.models.ts:190','V/utils/tb/calculatedFieldSchemas.ts:368','复杂谓词/动态计划/所有验证语义待核验'],
+['er61','字段/报警规则调试和脚本测试','计算字段','full','H/modules/home/components/calculated-fields/calculated-fields-table-config.ts:351','V/views/tb/calculatedField/ScriptTest.vue:82'],
+['er62','字段/报警规则复制、JSON导入导出','计算字段','missing','H/modules/home/components/calculated-fields/calculated-fields-table-config.ts:128','V/views/tb/calculatedField/list.vue:183','无import/export/copy可达动作'],
+['er63','OTA包列表/创建编辑/详情删除','OTA','full','C/OtaPackageController.java:134','V/views/tb/otaPackage/form.vue:258'],
+['er64','OTA二进制/校验和/下载','OTA','full','C/OtaPackageController.java:147','V/views/tb/otaPackage/list.vue:223'],
+['er65','设备及配置固件/软件兼容分配','OTA','full','H/modules/home/pages/device/device.component.ts:89','V/views/tb/device/OtaAssignment.vue:44'],
+]);
+fs.writeFileSync(path.join(__dirname, 'entities-rules.json'), JSON.stringify(er, null, 2) + '\n');
+console.log('实体与规则：' + er.length + '项');
+module.exports = { root, section };

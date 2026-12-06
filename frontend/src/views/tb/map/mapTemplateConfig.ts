@@ -40,12 +40,47 @@ export function getMapBusinessPoints(state?: Partial<MapTemplateState> | null): 
 export const DASHBOARD_MAP_WIDGET_CONFIG_KEY = '__mapWidgetEditor';
 
 export type MapTemplateScene = {
+  globe?: MapSceneGlobe;
+  underground?: UndergroundView;
   globeOnly: boolean;
   models: MapSceneModel[];
   terrains: any[];
 };
 
+export type MapSceneView = {
+  longitude: number;
+  latitude: number;
+  height: number;
+  heading: number;
+  pitch: number;
+  roll: number;
+};
+
+export type MapSceneGlobe = {
+  preset: 'default' | 'osm-ellipsoid';
+  initialView?: MapSceneView;
+};
+
+export type UndergroundWell = {
+  id: string;
+  name: string;
+  longitude: number;
+  latitude: number;
+  height: number;
+  depth: number;
+  scopeAssetId?: string;
+};
+
+export type UndergroundView = { enabled: boolean; opacity: number; wells: UndergroundWell[] };
+
+export function defaultUndergroundView(): UndergroundView {
+  return { enabled: false, opacity: 0.25, wells: [] };
+}
+
 export type MapSceneModel = {
+  positioning?: 'local' | 'tileset';
+  layer?: 'surface' | 'underground';
+  scopeAssetId?: string;
   /** 同 URL 的模型内容被替换时递增，用于提示重新校准锚点。 */
   revision?: string;
   id: string;
@@ -77,9 +112,10 @@ export type MapTemplateViewport = {
 
 export type SensorDeviceTypeStyles = Record<string, SensorPointStyleOverride>;
 
-export type MapTopBarActionType = 'overview' | 'settings' | 'fullscreen';
+export type MapTopBarActionType = 'overview' | 'settings' | 'fullscreen' | 'assets' | 'underground';
 
 export type MapTopBarActionConfig = {
+  region?: 'top' | 'map';
   id: MapTopBarActionType;
   type: MapTopBarActionType;
   visible: boolean;
@@ -107,9 +143,11 @@ export type MapTopBarConfig = {
 };
 
 const DEFAULT_MAP_TOP_BAR_ACTIONS: MapTopBarActionConfig[] = [
+  { id: 'assets', type: 'assets', visible: true, label: '按资产显示', order: 0, region: 'top' },
   { id: 'overview', type: 'overview', visible: true, label: '\u603b\u89c8', order: 1 },
   { id: 'settings', type: 'settings', visible: true, label: '\u8bbe\u7f6e', order: 2 },
   { id: 'fullscreen', type: 'fullscreen', visible: true, label: '\u5168\u5c4f', order: 3 },
+  { id: 'underground', type: 'underground', visible: true, label: '地下', order: 4, region: 'map' },
 ];
 
 export function createDefaultMapTopBarConfig(): MapTopBarConfig {
@@ -164,7 +202,7 @@ function clamp(value: unknown, fallback: number, min: number, max: number) {
   return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
 }
 
-function normalizeMapTopBarConfig(value?: Partial<MapTopBarConfig> | null): MapTopBarConfig {
+export function normalizeMapTopBarConfig(value?: Partial<MapTopBarConfig> | null): MapTopBarConfig {
   const fallback = createDefaultMapTopBarConfig();
   const configuredActions = Array.isArray(value?.actions) ? value.actions : [];
 
@@ -198,7 +236,11 @@ function normalizeMapTopBarConfig(value?: Partial<MapTopBarConfig> | null): MapT
           typeof configured?.label === 'string' && configured.label.trim()
             ? configured.label.trim()
             : defaultAction.label,
-        order: clamp(configured?.order, defaultAction.order, 1, fallback.actions.length),
+        order: clamp(configured?.order, defaultAction.order, 0, fallback.actions.length),
+        region:
+          configured?.region === 'map' || configured?.region === 'top'
+            ? configured.region
+            : (defaultAction.region ?? 'top'),
       };
     }),
   };

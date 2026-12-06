@@ -12,13 +12,16 @@
       mode="runtime"
       :dashboard-title="currentAssignedTemplateTitle"
       :is-fullscreen="isMapFullscreen"
+      :underground="undergroundActive"
+      :underground-enabled="assignedTemplateState?.scene.underground?.enabled"
       :responsive-height="mapScreen.metrics.value.topBarHeight"
       :screen-scale="mapScreen.metrics.value.uiScale"
       @action="handleTopBarAction"
     >
-      <template #runtime-actions>
+      <template #runtime-actions="{ label }">
         <MapAssetSelector
           v-if="showAssetSelector"
+          :label="label"
           :assets="assetSelectorOptions"
           :tree="assetTree"
           :warning="assetTreeWarning"
@@ -44,6 +47,10 @@
       :fly-to-first-camera="!isSysAdminMap"
       :globe-only="mapGlobeOnly"
       :scene-models="sceneModels"
+      :scene-globe="assignedTemplateState?.scene.globe"
+      :underground="undergroundActive"
+      :underground-view="assignedTemplateState?.scene.underground"
+      :underground-asset-ids="appliedUndergroundAssetIds"
       :enable-sensor-type-styles="enableMapSensorTypeStyles"
       :device-profile-styles="assignedTemplateState?.deviceProfileStyles || {}"
       :resolution-scale="mapScreen.metrics.value.cesiumResolutionScale"
@@ -65,18 +72,18 @@
       @widget-fullscreen-change="onWidgetFullscreenChange"
     />
 
-    <div v-if="assetFilterEmpty" class="map-asset-empty-state" role="status">
+    <div v-if="assetFilterEmpty && !undergroundActive" class="map-asset-empty-state" role="status">
       <strong>{{ appliedAssetName }}</strong>
       <span>该资产及其子资产下没有可显示的传感器或监控点位</span>
     </div>
     <div
-      v-else-if="isCustomerUserMap && hasAssignedTemplate && runtimeLocationStatus !== 'ready'"
+      v-else-if="!undergroundActive && isCustomerUserMap && hasAssignedTemplate && runtimeLocationStatus !== 'ready'"
       class="map-asset-empty-state"
       role="status"
     >
       {{ runtimeLocationStatus === 'loading' ? '正在加载设备位置…' : '设备位置数据加载失败，请刷新页面重试' }}
     </div>
-    <div v-else-if="locationUnavailableCount" class="map-asset-empty-state" role="status">
+    <div v-else-if="!undergroundActive && locationUnavailableCount" class="map-asset-empty-state" role="status">
       {{ locationUnavailableCount }} 个设备的位置暂不可用，等待位置数据更新
     </div>
 
@@ -291,13 +298,43 @@
   let assetRelations = newAssetRelationCache();
   const requestedAssetId = ref('');
   const appliedAssetId = ref('');
+  const appliedUndergroundAssetIds = ref<string[] | null>(null);
+  const undergroundActive = ref(false);
+  watch(currentAssignedTemplateDashboardId, () => {
+    undergroundActive.value = false;
+  });
+  watch(
+    () => {
+      const button = topBarConfig.value.actions.find((a) => a.type === 'underground');
+      return (
+        assignedTemplateState.value?.scene.underground?.enabled &&
+        button?.visible &&
+        (button.region === 'map' || topBarConfig.value.visible)
+      );
+    },
+    (available) => {
+      if (!available) undergroundActive.value = false;
+    },
+  );
   const appliedAssetDeviceIds = ref<Set<string> | null>(null);
   const assetCatalogLoading = ref(false);
   const assetCatalogLoaded = ref(false);
   const assetRelationResolving = ref(false);
   const assetCatalogError = ref('');
   const assetRelationError = ref('');
-  const showAssetSelector = computed(() => isCustomerUserMap.value);
+  const showAssetSelector = computed(() => {
+    const action = topBarConfig.value.actions.find((item) => item.type === 'assets');
+    return isCustomerUserMap.value && action?.visible && (action.region === 'map' || topBarConfig.value.visible);
+  });
+  watch(showAssetSelector, (visible) => {
+    if (visible) {
+      void loadAssetCatalog();
+    } else {
+      ++assetCatalogRequestId;
+      assetCatalogLoading.value = false;
+      clearAssetSelection();
+    }
+  });
   const assetFilterError = computed(() => assetCatalogError.value || assetRelationError.value);
   const assetFilterStorageDashboardId = computed(
     () =>
@@ -589,6 +626,7 @@
     assetFilterRequestId += 1;
     requestedAssetId.value = '';
     appliedAssetId.value = '';
+    appliedUndergroundAssetIds.value = null;
     appliedAssetDeviceIds.value = null;
     assetRelationResolving.value = false;
     assetRelationError.value = '';
@@ -630,6 +668,7 @@
       if (requestId !== assetFilterRequestId) return;
 
       appliedAssetId.value = normalizedAssetId;
+      appliedUndergroundAssetIds.value = [...result.assetIds];
       appliedAssetDeviceIds.value = result.deviceIds;
       const { userId, dashboardId } = getAssetFilterStorageIdentity();
       saveSelectedMapAssetId(userId, dashboardId, normalizedAssetId);
@@ -1201,6 +1240,10 @@
       handlers: {
         overview: () => cesiumMapRef.value?.flyToOverview(),
         settings: openHome,
+        underground: () => {
+          if (assignedTemplateState.value?.scene.underground?.enabled)
+            undergroundActive.value = !undergroundActive.value;
+        },
       },
     });
 

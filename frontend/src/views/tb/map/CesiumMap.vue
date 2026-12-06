@@ -1,12 +1,20 @@
 <template>
   <div class="cesium-shell">
     <div ref="cesiumEl" class="cesium-container"></div>
-    <div v-if="anchorWarnings.length" class="anchor-warnings" role="status">
-      <details
+    <div
+      v-if="anchorWarnings.length || resourceWarnings.length || undergroundMessage"
+      class="anchor-warnings"
+      role="status"
+    >
+      <div v-if="undergroundMessage">{{ undergroundMessage }}</div>
+      <div v-for="name in resourceWarnings" :key="name">模型加载失败：{{ name }}</div>
+      <details v-if="anchorWarnings.length"
         ><summary>点位定位提示（{{ anchorWarnings.length }}）</summary>
         <div v-for="warning in anchorWarnings" :key="warning">{{ warning }}</div>
-        <button type="button" @click="renderSceneModels(props.sceneModels)">重试加载模型</button>
       </details>
+      <button v-if="resourceWarnings.length" type="button" @click="renderSceneModels(props.sceneModels, true)"
+        >重试加载模型</button
+      >
     </div>
   </div>
 </template>
@@ -17,7 +25,7 @@
   import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import * as Cesium from 'cesium';
   import type { CameraMapPoint, MapPointLocation, MapPickedLocation, SensorMapPoint } from './types/mapPointTypes';
-  import { MODEL_AUTO_FLY_VIEW } from './mapSceneConfig';
+  import { MODEL_AUTO_FLY_VIEW, resolveMapPublicAssetUrl } from './mapSceneConfig';
   import {
     createModelAnchor,
     createModelPlacementMatrix,
@@ -29,7 +37,8 @@
     type AnchoredLocation,
     type SceneModelRuntime,
   } from './services/mapModelAnchorService';
-  import type { MapSceneModel } from './mapTemplateConfig';
+  import type { MapSceneGlobe, MapSceneModel, MapSceneView, UndergroundView } from './mapTemplateConfig';
+  import { CesiumUndergroundView } from './cesiumUndergroundView';
   import {
     buildSensorPointBillboard,
     normalizeDeviceTypeStyleKey,
@@ -51,6 +60,10 @@
       hideBasePoints?: boolean;
       globeOnly?: boolean;
       sceneModels?: MapSceneModel[];
+      sceneGlobe?: MapSceneGlobe;
+      underground?: boolean;
+      undergroundView?: UndergroundView;
+      undergroundAssetIds?: string[] | null;
       enableSensorTypeStyles?: boolean;
       sensorTypeStylesIgnoreOffline?: boolean;
       deviceProfileStyles?: DeviceProfileRules;
@@ -69,6 +82,8 @@
       hideBasePoints: false,
       globeOnly: false,
       sceneModels: () => [],
+      underground: false,
+      undergroundAssetIds: null,
       enableSensorTypeStyles: false,
       sensorTypeStylesIgnoreOffline: false,
       sensorDeviceTypeStyles: () => ({}),
@@ -85,17 +100,26 @@
     (e: 'map-click', payload: MapPickedLocation): void;
     (e: 'pick-error', message: string): void;
     (e: 'pick-start'): void;
+    (e: 'resource-status', status: Record<string, SceneModelRuntime['status'] | 'hidden'>): void;
+    (e: 'underground-empty', empty: boolean): void;
   }>();
 
   const token = import.meta.env.VITE_CESIUM_ION_TOKEN as string;
   const cesiumEl = ref<HTMLDivElement | null>(null);
 
   let viewer: Cesium.Viewer | undefined;
+  let defaultTerrain: Cesium.Terrain | undefined;
+  let defaultTerrainProvider: Promise<Cesium.CesiumTerrainProvider> | undefined;
+  let appliedGlobePreset: MapSceneGlobe['preset'];
   let sceneModelTilesets: Cesium.Cesium3DTileset[] = [];
   const modelRuntimes = new Map<string, SceneModelRuntime>();
   const tilesetModelIds = new Map<Cesium.Cesium3DTileset, string>();
   const anchorWarnings = ref<string[]>([]);
   let modelLoadVersion = 0;
+  let viewVersion = 0;
+  let undergroundScene: CesiumUndergroundView | undefined;
+  const undergroundMessage = ref('');
+  const resourceWarnings = ref<string[]>([]);
   let pickVersion = 0;
   let previewEntity: Cesium.Entity | undefined;
   let sensorDataSource: Cesium.CustomDataSource | undefined;
@@ -198,8 +222,9 @@
 
     Cesium.Ion.defaultAccessToken = token;
 
+    appliedGlobePreset = props.sceneGlobe?.preset ?? 'default';
     viewer = new Cesium.Viewer(cesiumEl.value, {
-      terrain: Cesium.Terrain.fromWorldTerrain(),
+      ...createGlobeOptions(appliedGlobePreset),
       animation: false,
       timeline: false,
       baseLayerPicker: false,
@@ -214,12 +239,65 @@
 
     viewer.scene.globe.depthTestAgainstTerrain = true;
     viewer.resolutionScale = props.resolutionScale;
+    undergroundScene = new CesiumUndergroundView(viewer);
 
     sensorDataSource = new Cesium.CustomDataSource('sensor-points');
     cameraDataSource = new Cesium.CustomDataSource('camera-points');
     viewer.dataSources.add(sensorDataSource);
     viewer.dataSources.add(cameraDataSource);
     applyBasePointVisibility();
+  }
+
+  function createGlobeOptions(preset: MapSceneGlobe['preset']) {
+    if (preset === 'osm-ellipsoid') {
+      return {
+        terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+        baseLayer: new Cesium.ImageryLayer(
+          new Cesium.OpenStreetMapImageryProvider({ url: 'https://tile.openstreetmap.org/' }),
+        ),
+      };
+    }
+    if (!defaultTerrain) {
+      defaultTerrainProvider = Cesium.createWorldTerrainAsync();
+      defaultTerrain = new Cesium.Terrain(defaultTerrainProvider);
+    }
+    return { terrain: defaultTerrain, baseLayer: Cesium.ImageryLayer.fromWorldImagery({}) };
+  }
+
+  function applyGlobePreset() {
+    const preset = props.sceneGlobe?.preset ?? 'default';
+    if (!viewer || preset === appliedGlobePreset) return false;
+    const options = createGlobeOptions(preset);
+    viewer.imageryLayers.removeAll();
+    viewer.imageryLayers.add(options.baseLayer);
+    if (options.terrainProvider) viewer.terrainProvider = options.terrainProvider;
+    else if (options.terrain) viewer.scene.setTerrain(options.terrain);
+    appliedGlobePreset = preset;
+    return true;
+  }
+
+  async function sampleSceneTerrain(positions: Cesium.Cartographic[]) {
+    if (appliedGlobePreset === 'osm-ellipsoid') {
+      for (const position of positions) position.height = 0;
+      return positions;
+    }
+    const provider = await defaultTerrainProvider;
+    if (!provider) throw new Error('地图地形尚未就绪');
+    return Cesium.sampleTerrainMostDetailed(provider, positions);
+  }
+
+  function applySceneView(view: MapSceneView) {
+    if (!viewer || props.underground) return;
+    viewer.camera.cancelFlight();
+    viewer.camera.setView({
+      destination: Cesium.Cartesian3.fromDegrees(view.longitude, view.latitude, view.height),
+      orientation: {
+        heading: Cesium.Math.toRadians(view.heading),
+        pitch: Cesium.Math.toRadians(view.pitch),
+        roll: Cesium.Math.toRadians(view.roll),
+      },
+    });
+    viewer.scene.requestRender();
   }
 
   function resizeViewer() {
@@ -261,7 +339,10 @@
     }
 
     if (model.source === 'url' && model.url) {
-      return Cesium.Cesium3DTileset.fromUrl(model.url, {
+      const url = model.url.startsWith('./')
+        ? resolveMapPublicAssetUrl(model.url, import.meta.env.BASE_URL, window.location.origin)
+        : model.url;
+      return Cesium.Cesium3DTileset.fromUrl(url, {
         maximumScreenSpaceError: 16,
       });
     }
@@ -272,65 +353,160 @@
   async function positionTileset(tilesetInstance: Cesium.Cesium3DTileset, model: MapSceneModel) {
     const activeViewer = viewer;
     if (!activeViewer) throw new Error('地图尚未就绪');
-    const [sampled] = await Cesium.sampleTerrainMostDetailed(activeViewer.terrainProvider, [
-      Cesium.Cartographic.fromDegrees(model.longitude, model.latitude),
-    ]);
+    if (model.positioning === 'tileset') return Cesium.Matrix4.clone(tilesetInstance.modelMatrix);
+    const [sampled] = await sampleSceneTerrain([Cesium.Cartographic.fromDegrees(model.longitude, model.latitude)]);
     if (!Number.isFinite(sampled?.height)) throw new Error('无法获取模型基准地形高度');
     const matrix = createModelPlacementMatrix(model, sampled.height);
     if (!tilesetInstance.isDestroyed()) tilesetInstance.modelMatrix = matrix;
     return matrix;
   }
 
-  async function renderSceneModels(models: MapSceneModel[]) {
+  function matchesUndergroundAsset(assetId?: string) {
+    return props.undergroundAssetIds == null || Boolean(assetId && props.undergroundAssetIds.includes(assetId));
+  }
+
+  function updateSceneView() {
+    if (!viewer || viewer.isDestroyed()) return;
+    const active = Boolean(props.underground && props.undergroundView?.enabled);
+    const wells = (props.undergroundView?.wells || []).filter((well) => matchesUndergroundAsset(well.scopeAssetId));
+    const bounds: Cesium.BoundingSphere[] = [];
+    for (const [tileset, id] of tilesetModelIds) {
+      const model = modelRuntimes.get(id)?.model;
+      if (!model) continue;
+      const underground = model.layer === 'underground';
+      tileset.show =
+        model.visible !== false && (!underground || (active && matchesUndergroundAsset(model.scopeAssetId)));
+      if (underground && tileset.show && modelRuntimes.get(id)?.status === 'ready') bounds.push(tileset.boundingSphere);
+    }
+    const runtimes = [...modelRuntimes.values()];
+    const inScope = runtimes.filter(
+      ({ model }) =>
+        model.visible !== false && model.layer === 'underground' && matchesUndergroundAsset(model.scopeAssetId),
+    );
+    const configured = wells.length > 0 || inScope.length > 0;
+    emit('underground-empty', !configured);
+    emit(
+      'resource-status',
+      Object.fromEntries(runtimes.map(({ model, status }) => [model.id, model.visible === false ? 'hidden' : status])),
+    );
+    resourceWarnings.value = runtimes
+      .filter(
+        ({ model, status }) =>
+          status === 'failed' &&
+          model.visible !== false &&
+          (model.layer !== 'underground' || (active && matchesUndergroundAsset(model.scopeAssetId))),
+      )
+      .map(({ model }) => model.name);
+    undergroundMessage.value = '';
+    if (active && !configured)
+      undergroundMessage.value = props.undergroundAssetIds == null ? '当前大屏暂无地下内容' : '当前资产暂无地下内容';
+    else if (active && !wells.length && !bounds.length && inScope.some(({ status }) => status === 'loading')) {
+      undergroundMessage.value = '正在加载地下模型…';
+    }
+    const scope = JSON.stringify([props.undergroundAssetIds, wells, inScope.map(({ model }) => model)]);
+    undergroundScene?.update(active, props.undergroundView?.opacity ?? 0.25, wells, bounds, scope);
+    viewer.scene.requestRender();
+  }
+
+  function removeSceneModel(id: string) {
+    modelRuntimes.delete(id);
+    for (const [tileset, modelId] of tilesetModelIds) {
+      if (modelId !== id) continue;
+      tilesetModelIds.delete(tileset);
+      sceneModelTilesets = sceneModelTilesets.filter((item) => item !== tileset);
+      viewer?.scene.primitives.remove(tileset);
+    }
+  }
+
+  async function loadSceneModel(activeViewer: Cesium.Viewer, runtime: SceneModelRuntime) {
+    const { model } = runtime;
+    const isCurrent = () => !activeViewer.isDestroyed() && modelRuntimes.get(model.id) === runtime;
+    let instance: Cesium.Cesium3DTileset | null = null;
+    try {
+      instance = await createTilesetFromModel(model);
+      if (!instance) throw new Error('模型资源未配置');
+      if (!isCurrent()) return;
+      const matrix = await positionTileset(instance, model);
+      if (!isCurrent()) return;
+      activeViewer.scene.primitives.add(instance);
+      sceneModelTilesets.push(instance);
+      tilesetModelIds.set(instance, model.id);
+      runtime.matrix = matrix;
+      runtime.status = 'ready';
+      instance.tileFailed.addEventListener(() => {
+        if (!isCurrent() || runtime.status === 'failed') return;
+        runtime.status = 'failed';
+        updateSceneView();
+        void refreshAnchoredPoints();
+      });
+    } catch {
+      if (!isCurrent()) return;
+      runtime.status = 'failed';
+    } finally {
+      if (instance && !tilesetModelIds.has(instance) && !instance.isDestroyed()) instance.destroy();
+    }
+    if (isCurrent()) {
+      updateSceneView();
+      await refreshAnchoredPoints();
+    }
+  }
+
+  async function renderSceneModels(models: MapSceneModel[], retry = false, terrainChanged = false) {
     const activeViewer = viewer;
     if (!activeViewer) return;
     const version = ++modelLoadVersion;
+    const initialView = viewVersion;
     clearPickPreview();
-    clearSceneModels();
     const effectiveModels = getEffectiveSceneModels(models, props.globeOnly);
-    effectiveModels.forEach((model) => modelRuntimes.set(model.id, { model: { ...model }, status: 'loading' }));
-    await refreshAnchoredPoints();
-    if (version !== modelLoadVersion || activeViewer.isDestroyed()) return;
-    const visibleModels = effectiveModels.filter((model) => model.visible !== false);
-    for (const model of visibleModels) {
-      let instance: Cesium.Cesium3DTileset | null = null;
-      try {
-        instance = await createTilesetFromModel(model);
-        if (!instance) throw new Error('模型资源未配置');
-        if (version !== modelLoadVersion || activeViewer.isDestroyed()) {
-          instance.destroy();
-          return;
-        }
-        const matrix = await positionTileset(instance, model);
-        if (version !== modelLoadVersion || activeViewer.isDestroyed()) {
-          instance.destroy();
-          return;
-        }
-        activeViewer.scene.primitives.add(instance);
-        sceneModelTilesets.push(instance);
-        tilesetModelIds.set(instance, model.id);
-        modelRuntimes.set(model.id, { model: { ...model }, status: 'ready', matrix });
-      } catch {
-        if (instance && !instance.isDestroyed()) instance.destroy();
-        if (version !== modelLoadVersion) return;
-        modelRuntimes.set(model.id, { model: { ...model }, status: 'failed' });
-        console.warn('Failed to load scene model:', model.id);
+    const wanted = new Map(effectiveModels.map((model) => [model.id, model]));
+    for (const [id, previous] of modelRuntimes) {
+      const next = wanted.get(id);
+      if (
+        !next ||
+        JSON.stringify(previous.model) !== JSON.stringify(next) ||
+        (retry && previous.status === 'failed') ||
+        (terrainChanged && previous.model.positioning !== 'tileset')
+      ) {
+        removeSceneModel(id);
       }
-      await refreshAnchoredPoints();
-      if (version !== modelLoadVersion) return;
     }
+    const surfaceLoads: Promise<void>[] = [];
+    for (const model of effectiveModels) {
+      if (modelRuntimes.has(model.id)) continue;
+      const runtime: SceneModelRuntime = { model: { ...model }, status: 'loading' };
+      modelRuntimes.set(model.id, runtime);
+      if (model.visible !== false) {
+        const load = loadSceneModel(activeViewer, runtime);
+        if (model.layer !== 'underground') surfaceLoads.push(load);
+      }
+    }
+    updateSceneView();
+    await Promise.all([...surfaceLoads, refreshAnchoredPoints()]);
+    if (
+      activeViewer.isDestroyed() ||
+      version !== modelLoadVersion ||
+      initialView !== viewVersion ||
+      props.underground ||
+      props.sceneGlobe?.initialView ||
+      retry ||
+      !surfaceLoads.length
+    )
+      return;
 
-    if (!models.length && sceneModelTilesets[0]) {
-      const base = sceneModelTilesets[0];
-      await activeViewer.flyTo(base, {
-        offset: new Cesium.HeadingPitchRange(
-          0,
-          Cesium.Math.toRadians(-35),
-          Math.max(100, base.boundingSphere.radius * 2),
-        ),
+    // 地上模型先取景，地下资源可以独立加载或重试。
+    const surfaceModels = effectiveModels.filter((model) => model.visible !== false && model.layer !== 'underground');
+    const surface = sceneModelTilesets.filter((item) => {
+      const runtime = modelRuntimes.get(tilesetModelIds.get(item)!);
+      return runtime?.status === 'ready' && runtime.model.layer !== 'underground' && item.show;
+    });
+    if (!surface.length) return;
+    if (!models.length || surfaceModels.some((model) => model.positioning)) {
+      const bounds = Cesium.BoundingSphere.fromBoundingSpheres(surface.map((tileset) => tileset.boundingSphere));
+      activeViewer.camera.flyToBoundingSphere(bounds, {
+        offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-35), Math.max(100, bounds.radius * 2.5)),
       });
-    } else if (visibleModels.length && sceneModelTilesets[0]) {
-      await activeViewer.camera.flyTo({
+    } else {
+      activeViewer.camera.flyTo({
         destination: Cesium.Cartesian3.fromDegrees(
           MODEL_AUTO_FLY_VIEW.longitude,
           MODEL_AUTO_FLY_VIEW.latitude,
@@ -409,7 +585,7 @@
     );
 
     try {
-      const sampled = await Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, cartographics);
+      const sampled = await sampleSceneTerrain(cartographics);
       pointsNeedingTerrain.forEach(({ point, index }, sampledIndex) => {
         const heightOffset =
           point.height !== undefined && point.height !== null && !Number.isNaN(point.height)
@@ -678,15 +854,30 @@
 
   async function flyToOverview() {
     if (!viewer) return;
-
-    const pointEntities = [...(sensorDataSource?.entities.values || []), ...(cameraDataSource?.entities.values || [])];
-    if (pointEntities.length) {
-      await viewer.flyTo(pointEntities, { duration: 1.2 });
+    if (props.underground && props.undergroundView?.enabled) {
+      undergroundScene?.focus();
       return;
     }
 
-    if (!props.globeOnly && sceneModelTilesets[0]) {
-      await viewer.flyTo(sceneModelTilesets[0], { duration: 1.2 });
+    const pointEntities = [...(sensorDataSource?.entities.values || []), ...(cameraDataSource?.entities.values || [])];
+    const positions = pointEntities
+      .map((entity) => entity.position?.getValue(viewer!.clock.currentTime))
+      .filter((position): position is Cesium.Cartesian3 => Boolean(position));
+    if (positions.length) {
+      const bounds = Cesium.BoundingSphere.fromPoints(positions);
+      viewer.camera.flyToBoundingSphere(bounds, {
+        duration: 1.2,
+        offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-45), Math.max(120, bounds.radius * 2.5)),
+      });
+      return;
+    }
+
+    const surface = sceneModelTilesets.filter((tileset) => tileset.show);
+    if (surface.length) {
+      viewer.camera.flyToBoundingSphere(
+        Cesium.BoundingSphere.fromBoundingSpheres(surface.map((item) => item.boundingSphere)),
+        { duration: 1.2 },
+      );
       return;
     }
 
@@ -801,7 +992,7 @@
   }
 
   function isCurrentModelPick(location: MapPickedLocation) {
-    if (modelPickBusy) return false;
+    if (modelPickBusy || props.underground) return false;
     const anchor = location.modelAnchor;
     if (!anchor) return false;
     const runtime = modelRuntimes.get(anchor.modelId);
@@ -829,7 +1020,7 @@
   let modelPickBusy = false;
   async function pickModelSurface(position: Cesium.Cartesian2) {
     const activeViewer = viewer;
-    if (!activeViewer || modelPickBusy) return;
+    if (!activeViewer || modelPickBusy || props.underground) return;
     emit('pick-start');
     clearPickPreview();
     const targetId = props.pickModelId;
@@ -859,7 +1050,8 @@
         activeViewer.isDestroyed() ||
         props.pickModelId !== targetId ||
         sceneVersion !== modelLoadVersion ||
-        props.mode !== 'pickPoint'
+        props.mode !== 'pickPoint' ||
+        props.underground
       )
         return;
       const picked = activeViewer.scene.pick(position);
@@ -882,7 +1074,8 @@
         // 可见模型加载不完整时，空白像素可能是尚未出现的建筑，不能悄悄选到其下的地形。
         if (
           [...modelRuntimes.values()].some(
-            (runtime) => runtime.model.visible !== false && runtime.status !== 'ready',
+            (runtime) =>
+              runtime.model.layer !== 'underground' && runtime.model.visible !== false && runtime.status !== 'ready',
           ) ||
           sceneModelTilesets.some((tileset) => tileset.show && !tileset.tilesLoaded)
         )
@@ -993,6 +1186,11 @@
 
   onMounted(async () => {
     await createViewer();
+    if (!viewer || viewer.isDestroyed()) return;
+    if (props.sceneGlobe?.initialView) applySceneView(props.sceneGlobe.initialView);
+    const initialView = viewVersion;
+    bindOverlayClick();
+    bindOverlayHover();
     if (typeof ResizeObserver !== 'undefined' && cesiumEl.value) {
       resizeObserver = new ResizeObserver(scheduleViewerResize);
       resizeObserver.observe(cesiumEl.value);
@@ -1004,14 +1202,13 @@
     await renderCameraPoints(props.cameraPoints || []);
     applyBasePointVisibility();
 
+    if (initialView !== viewVersion || props.underground || props.sceneGlobe?.initialView) return;
     if (props.flyToFirstSensor && props.sensorPoints.length > 0) {
       flyToPoint(props.sensorPoints[0]);
     } else if (props.flyToFirstCamera && props.cameraPoints.length > 0) {
       flyToPoint(props.cameraPoints[0]);
     }
 
-    bindOverlayClick();
-    bindOverlayHover();
     scheduleViewerResize();
   });
 
@@ -1061,12 +1258,35 @@
   );
 
   watch(
-    () => JSON.stringify([props.sceneModels, props.globeOnly]),
-    async () => {
-      if (!viewer) return;
-      await renderSceneModels(props.sceneModels || []);
+    () => Boolean(props.underground && props.undergroundView?.enabled),
+    () => {
+      ++viewVersion;
+      clearPickPreview();
     },
     { flush: 'sync' },
+  );
+
+  watch(() => JSON.stringify([props.underground, props.undergroundView, props.undergroundAssetIds]), updateSceneView, {
+    flush: 'sync',
+  });
+
+  watch(
+    [
+      () => JSON.stringify([props.sceneModels, props.globeOnly]),
+      () => props.sceneGlobe?.preset ?? 'default',
+      () => JSON.stringify(props.sceneGlobe?.initialView ?? null),
+    ],
+    async ([models, , view], [previousModels, , previousView]) => {
+      if (!viewer) return;
+      const terrainChanged = applyGlobePreset();
+      if (view !== previousView || terrainChanged) {
+        ++viewVersion;
+        if (props.sceneGlobe?.initialView) applySceneView(props.sceneGlobe.initialView);
+      }
+      if (models !== previousModels || terrainChanged)
+        await renderSceneModels(props.sceneModels || [], false, terrainChanged);
+      if (terrainChanged) await refreshAnchoredPoints();
+    },
   );
 
   watch(

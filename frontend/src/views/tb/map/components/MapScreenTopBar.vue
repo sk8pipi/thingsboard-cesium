@@ -1,6 +1,11 @@
 <template>
-  <header v-if="config.visible" class="map-screen-top-bar" :style="headerStyle">
-    <div class="map-screen-top-bar__brand">
+  <header
+    v-if="config.visible || visibleActions.some((a) => a.region === 'map')"
+    class="map-screen-top-bar"
+    :class="{ 'map-screen-top-bar--floating': !config.visible }"
+    :style="headerStyle"
+  >
+    <div v-if="config.visible" class="map-screen-top-bar__brand">
       <template v-if="config.brand.visible">
         <img
           v-if="resolvedLogoUrl && !logoLoadFailed"
@@ -16,26 +21,35 @@
       </template>
     </div>
 
-    <div v-if="config.title.visible" class="map-screen-top-bar__title" :title="resolvedTitle">
+    <div v-if="config.visible && config.title.visible" class="map-screen-top-bar__title" :title="resolvedTitle">
       {{ resolvedTitle }}
     </div>
 
-    <nav class="map-screen-top-bar__actions" aria-label="Dashboard actions">
-      <slot v-if="mode === 'runtime'" name="runtime-actions"></slot>
-      <ATooltip v-for="action in visibleActions" :key="action.id" :title="action.label">
-        <button
-          class="map-screen-top-bar__action"
-          :class="{ 'map-screen-top-bar__action--icon-only': action.type === 'fullscreen' }"
-          type="button"
-          :aria-label="action.label"
-          @click="handleAction(action.type)"
-        >
-          <Icon :icon="actionIcon(action.type)" :size="actionIconSize" />
-          <span v-if="action.type !== 'fullscreen'" class="map-screen-top-bar__action-label">
-            {{ action.label }}
-          </span>
-        </button>
-      </ATooltip>
+    <nav
+      v-for="group in actionGroups"
+      :key="group.region"
+      class="map-screen-top-bar__actions"
+      :class="{ 'map-screen-top-bar__floating-actions': group.region === 'map' }"
+      :aria-label="group.region === 'map' ? '地图按钮' : '顶部栏按钮'"
+    >
+      <template v-for="action in group.actions" :key="action.id">
+        <slot v-if="action.type === 'assets' && mode === 'runtime'" name="runtime-actions" :label="action.label"></slot>
+        <ATooltip v-else :title="actionText(action)">
+          <button
+            class="map-screen-top-bar__action"
+            :class="{ 'map-screen-top-bar__action--icon-only': action.type === 'fullscreen' }"
+            type="button"
+            :aria-label="actionText(action)"
+            :aria-pressed="action.type === 'underground' ? underground : undefined"
+            @click="handleAction(action.type)"
+          >
+            <Icon :icon="actionIcon(action.type)" :size="actionIconSize" />
+            <span v-if="action.type !== 'fullscreen'" class="map-screen-top-bar__action-label">
+              {{ actionText(action) }}
+            </span>
+          </button>
+        </ATooltip>
+      </template>
     </nav>
   </header>
 </template>
@@ -56,6 +70,8 @@
       isFullscreen?: boolean;
       responsiveHeight?: number;
       screenScale?: number;
+      undergroundEnabled?: boolean;
+      underground?: boolean;
     }>(),
     {
       dashboardTitle: '',
@@ -104,9 +120,23 @@
   const visibleActions = computed(() =>
     (props.actions ?? props.config.actions)
       .filter((action) => action.visible)
+      .filter((action) => action.type !== 'underground' || props.undergroundEnabled)
       .slice()
       .sort((left, right) => left.order - right.order),
   );
+
+  const actionGroups = computed(() =>
+    (['top', 'map'] as const)
+      .map((region) => ({
+        region,
+        actions: visibleActions.value.filter((a) => (a.region ?? 'top') === region),
+      }))
+      .filter((group) => group.actions.length && (group.region === 'map' || props.config.visible)),
+  );
+
+  function actionText(action: MapTopBarActionConfig) {
+    return action.type === 'underground' && props.underground ? '返回地表' : action.label;
+  }
 
   watch(
     () => props.config.brand.logoUrl,
@@ -129,18 +159,39 @@
   );
 
   function actionIcon(type: MapTopBarActionType) {
+    if (type === 'assets') return 'ant-design:apartment-outlined';
+    if (type === 'underground') return 'ant-design:eye-outlined';
     if (type === 'overview') return 'ant-design:appstore-outlined';
     if (type === 'settings') return 'ant-design:setting-outlined';
     return props.isFullscreen ? 'ant-design:fullscreen-exit-outlined' : 'ant-design:fullscreen-outlined';
   }
 
   function handleAction(type: MapTopBarActionType) {
-    if (props.mode === 'editor') return;
+    if (props.mode === 'editor' && type !== 'underground') return;
     emit('action', type);
   }
 </script>
 
 <style scoped>
+  .map-screen-top-bar.map-screen-top-bar--floating {
+    height: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  .map-screen-top-bar__actions {
+    grid-column: 3;
+  }
+  .map-screen-top-bar__floating-actions {
+    position: absolute;
+    right: 12px;
+    top: calc(100% + 10px);
+    max-width: calc(100% - 24px);
+    flex-wrap: wrap;
+    padding: 4px;
+    border-radius: 6px;
+    background: var(--map-top-bar-background);
+  }
   .map-screen-top-bar {
     --map-top-bar-height: 64px;
     --map-logo-height: 34px;

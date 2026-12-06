@@ -1,0 +1,793 @@
+[
+  {
+    "id": "home",
+    "path": "/home",
+    "coveredBy": [
+      "admin.home-runtime"
+    ]
+  },
+  {
+    "id": "tenants",
+    "path": "/tenants",
+    "coveredBy": [
+      "admin.tenant-create",
+      "admin.tenant-edit",
+      "admin.tenant-delete",
+      "admin.user-create",
+      "admin.user-edit",
+      "admin.user-delete",
+      "admin.user-activation-link",
+      "admin.user-activation-resend",
+      "admin.user-enable",
+      "admin.user-impersonate",
+      "bulk-tenant",
+      "bulk-user"
+    ]
+  },
+  {
+    "id": "tenant_profiles",
+    "path": "/tenantProfiles",
+    "coveredBy": [
+      "admin.tenant-profile-create",
+      "admin.tenant-profile-edit",
+      "admin.tenant-profile-delete",
+      "admin.tenant-profile-default",
+      "admin.tenant-profile-import",
+      "admin.tenant-profile-export",
+      "bulk-tenant-profile"
+    ]
+  },
+  {
+    "id": "widget_library",
+    "path": "/resources/widgets-library",
+    "coveredBy": [
+      "res-widget-list",
+      "res-widget-create",
+      "res-widget-edit",
+      "res-widget-delete",
+      "res-widget-export",
+      "res-widget-import",
+      "res-widget-bulk",
+      "res-bundle-list",
+      "res-bundle-create-edit",
+      "res-bundle-delete",
+      "res-bundle-members",
+      "res-bundle-export",
+      "res-bundle-import"
+    ]
+  },
+  {
+    "id": "widget_types",
+    "path": "/resources/widgets-library/widget-types",
+    "coveredBy": [
+      "res-widget-list",
+      "res-widget-create",
+      "res-widget-edit",
+      "res-widget-delete",
+      "res-widget-export",
+      "res-widget-import",
+      "res-widget-bulk",
+      "res-bundle-list",
+      "res-bundle-create-edit",
+      "res-bundle-delete",
+      "res-bundle-members",
+      "res-bundle-export",
+      "res-bundle-import"
+    ]
+  },
+  {
+    "id": "widgets_bundles",
+    "path": "/resources/widgets-library/widgets-bundles",
+    "coveredBy": [
+      "res-widget-list",
+      "res-widget-create",
+      "res-widget-edit",
+      "res-widget-delete",
+      "res-widget-export",
+      "res-widget-import",
+      "res-widget-bulk",
+      "res-bundle-list",
+      "res-bundle-create-edit",
+      "res-bundle-delete",
+      "res-bundle-members",
+      "res-bundle-export",
+      "res-bundle-import"
+    ]
+  },
+  {
+    "id": "images",
+    "path": "/resources/images",
+    "coveredBy": [
+      "res-image-list",
+      "res-image-upload",
+      "res-image-edit",
+      "res-image-download",
+      "res-image-delete"
+    ]
+  },
+  {
+    "id": "scada_symbols",
+    "path": "/resources/scada-symbols",
+    "coveredBy": [
+      "scada-list",
+      "scada-upload",
+      "scada-save",
+      "scada-graphic-editor",
+      "scada-create-widget",
+      "scada-dynamic-form",
+      "scada-runtime",
+      "scada-binding",
+      "scada-export",
+      "scada-delete"
+    ]
+  },
+  {
+    "id": "resources_library",
+    "path": "/resources/resources-library",
+    "coveredBy": [
+      "res-file-list",
+      "res-file-create",
+      "res-file-edit",
+      "res-js-create",
+      "res-js-edit"
+    ]
+  },
+  {
+    "id": "javascript_library",
+    "path": "/resources/javascript-library",
+    "coveredBy": [
+      "res-file-list",
+      "res-file-create",
+      "res-file-edit",
+      "res-js-create",
+      "res-js-edit"
+    ]
+  },
+  {
+    "id": "notifications_center",
+    "path": "/notification",
+    "coveredBy": [
+      "notification-inbox",
+      "notification-platform-target",
+      "notification-external-target",
+      "notification-web-template",
+      "notification-standard-template",
+      "notification-extended-template",
+      "notification-compose",
+      "notification-sent",
+      "notification-provider",
+      "notification-standard-rules",
+      "notification-escalation",
+      "notification-edge-connection",
+      "notification-edge-failure",
+      "notification-rate-limits",
+      "notification-system-failures"
+    ]
+  },
+  {
+    "id": "notification_inbox",
+    "path": "/notification/inbox",
+    "coveredBy": [
+      "notification-inbox",
+      "notification-platform-target",
+      "notification-external-target",
+      "notification-web-template",
+      "notification-standard-template",
+      "notification-extended-template",
+      "notification-compose",
+      "notification-sent",
+      "notification-provider",
+      "notification-standard-rules",
+      "notification-escalation",
+      "notification-edge-connection",
+      "notification-edge-failure",
+      "notification-rate-limits",
+      "notification-system-failures"
+    ]
+  },
+  {
+    "id": "notification_sent",
+    "path": "/notification/sent",
+    "coveredBy": [
+      "notification-inbox",
+      "notification-platform-target",
+      "notification-external-target",
+      "notification-web-template",
+      "notification-standard-template",
+      "notification-extended-template",
+      "notification-compose",
+      "notification-sent",
+      "notification-provider",
+      "notification-standard-rules",
+      "notification-escalation",
+      "notification-edge-connection",
+      "notification-edge-failure",
+      "notification-rate-limits",
+      "notification-system-failures"
+    ]
+  },
+  {
+    "id": "notification_recipients",
+    "path": "/notification/recipients",
+    "coveredBy": [
+      "notification-inbox",
+      "notification-platform-target",
+      "notification-external-target",
+      "notification-web-template",
+      "notification-standard-template",
+      "notification-extended-template",
+      "notification-compose",
+      "notification-sent",
+      "notification-provider",
+      "notification-standard-rules",
+      "notification-escalation",
+      "notification-edge-connection",
+      "notification-edge-failure",
+      "notification-rate-limits",
+      "notification-system-failures"
+    ]
+  },
+  {
+    "id": "notification_templates",
+    "path": "/notification/templates",
+    "coveredBy": [
+      "notification-inbox",
+      "notification-platform-target",
+      "notification-external-target",
+      "notification-web-template",
+      "notification-standard-template",
+      "notification-extended-template",
+      "notification-compose",
+      "notification-sent",
+      "notification-provider",
+      "notification-standard-rules",
+      "notification-escalation",
+      "notification-edge-connection",
+      "notification-edge-failure",
+      "notification-rate-limits",
+      "notification-system-failures"
+    ]
+  },
+  {
+    "id": "notification_rules",
+    "path": "/notification/rules",
+    "coveredBy": [
+      "notification-inbox",
+      "notification-platform-target",
+      "notification-external-target",
+      "notification-web-template",
+      "notification-standard-template",
+      "notification-extended-template",
+      "notification-compose",
+      "notification-sent",
+      "notification-provider",
+      "notification-standard-rules",
+      "notification-escalation",
+      "notification-edge-connection",
+      "notification-edge-failure",
+      "notification-rate-limits",
+      "notification-system-failures"
+    ]
+  },
+  {
+    "id": "ai_models",
+    "path": "/settings/ai-models",
+    "coveredBy": [
+      "ai-model-crud",
+      "ai-provider-config",
+      "ai-model-parameters",
+      "ai-connectivity"
+    ]
+  },
+  {
+    "id": "mobile_center",
+    "path": "/mobile-center",
+    "coveredBy": [
+      "mobile-apps",
+      "mobile-release",
+      "mobile-bundle",
+      "mobile-default-layout",
+      "mobile-dashboard-page",
+      "mobile-web-custom-page",
+      "mobile-download-config",
+      "mobile-qr"
+    ]
+  },
+  {
+    "id": "mobile_apps",
+    "path": "/mobile-center/applications",
+    "coveredBy": [
+      "mobile-apps",
+      "mobile-release",
+      "mobile-bundle",
+      "mobile-default-layout",
+      "mobile-dashboard-page",
+      "mobile-web-custom-page",
+      "mobile-download-config",
+      "mobile-qr"
+    ]
+  },
+  {
+    "id": "mobile_bundles",
+    "path": "/mobile-center/bundles",
+    "coveredBy": [
+      "mobile-apps",
+      "mobile-release",
+      "mobile-bundle",
+      "mobile-default-layout",
+      "mobile-dashboard-page",
+      "mobile-web-custom-page",
+      "mobile-download-config",
+      "mobile-qr"
+    ]
+  },
+  {
+    "id": "mobile_qr_code_widget",
+    "path": "/mobile-center/qr-code-widget",
+    "coveredBy": [
+      "mobile-apps",
+      "mobile-release",
+      "mobile-bundle",
+      "mobile-default-layout",
+      "mobile-dashboard-page",
+      "mobile-web-custom-page",
+      "mobile-download-config",
+      "mobile-qr"
+    ]
+  },
+  {
+    "id": "settings",
+    "path": "/settings",
+    "coveredBy": [
+      "admin.general-settings",
+      "admin.connectivity-settings",
+      "admin.mail-settings",
+      "admin.mail-test",
+      "admin.security-policy",
+      "admin.jwt-settings",
+      "admin.two-factor-policy",
+      "misc-sms-settings",
+      "misc-sms-test"
+    ]
+  },
+  {
+    "id": "general",
+    "path": "/settings/general",
+    "coveredBy": [
+      "admin.general-settings",
+      "admin.connectivity-settings",
+      "admin.mail-settings",
+      "admin.mail-test",
+      "admin.security-policy",
+      "admin.jwt-settings",
+      "admin.two-factor-policy",
+      "misc-sms-settings",
+      "misc-sms-test"
+    ]
+  },
+  {
+    "id": "mail_server",
+    "path": "/settings/outgoing-mail",
+    "coveredBy": [
+      "admin.general-settings",
+      "admin.connectivity-settings",
+      "admin.mail-settings",
+      "admin.mail-test",
+      "admin.security-policy",
+      "admin.jwt-settings",
+      "admin.two-factor-policy",
+      "misc-sms-settings",
+      "misc-sms-test"
+    ]
+  },
+  {
+    "id": "home_settings",
+    "path": "/settings/home",
+    "coveredBy": [
+      "admin.home-settings"
+    ]
+  },
+  {
+    "id": "notification_settings",
+    "path": "/settings/notifications",
+    "coveredBy": [
+      "notification-inbox",
+      "notification-platform-target",
+      "notification-external-target",
+      "notification-web-template",
+      "notification-standard-template",
+      "notification-extended-template",
+      "notification-compose",
+      "notification-sent",
+      "notification-provider",
+      "notification-standard-rules",
+      "notification-escalation",
+      "notification-edge-connection",
+      "notification-edge-failure",
+      "notification-rate-limits",
+      "notification-system-failures"
+    ]
+  },
+  {
+    "id": "repository_settings",
+    "path": "/settings/repository",
+    "coveredBy": [
+      "vc-repository-init",
+      "vc-auto-commit",
+      "vc-history-directory",
+      "vc-create",
+      "vc-restore",
+      "vc-diff",
+      "vc-request-status"
+    ]
+  },
+  {
+    "id": "auto_commit_settings",
+    "path": "/settings/auto-commit",
+    "coveredBy": [
+      "vc-repository-init",
+      "vc-auto-commit",
+      "vc-history-directory",
+      "vc-create",
+      "vc-restore",
+      "vc-diff",
+      "vc-request-status"
+    ]
+  },
+  {
+    "id": "queues",
+    "path": "/settings/queues",
+    "coveredBy": [
+      "admin.queue-create",
+      "admin.queue-edit",
+      "admin.queue-delete",
+      "bulk-queue"
+    ]
+  },
+  {
+    "id": "security_settings_general",
+    "path": "/security-settings/general",
+    "coveredBy": [
+      "admin.general-settings",
+      "admin.connectivity-settings",
+      "admin.mail-settings",
+      "admin.mail-test",
+      "admin.security-policy",
+      "admin.jwt-settings",
+      "admin.two-factor-policy",
+      "misc-sms-settings",
+      "misc-sms-test"
+    ]
+  },
+  {
+    "id": "two_fa",
+    "path": "/security-settings/2fa",
+    "coveredBy": [
+      "identity.mfa-login",
+      "identity.mfa-forced-enrollment",
+      "identity.mfa-bind",
+      "identity.mfa-default",
+      "identity.mfa-unbind",
+      "identity.mfa-backup-codes",
+      "admin.general-settings",
+      "admin.connectivity-settings",
+      "admin.mail-settings",
+      "admin.mail-test",
+      "admin.security-policy",
+      "admin.jwt-settings",
+      "admin.two-factor-policy",
+      "misc-sms-settings",
+      "misc-sms-test"
+    ]
+  },
+  {
+    "id": "oauth2",
+    "path": "/security-settings/oauth2",
+    "coveredBy": [
+      "admin.oauth-client-create",
+      "admin.oauth-client-edit",
+      "admin.oauth-client-delete",
+      "admin.oauth-domain-create",
+      "admin.oauth-domain-edit",
+      "admin.oauth-domain-bind",
+      "admin.oauth-domain-delete"
+    ]
+  },
+  {
+    "id": "domains",
+    "path": "/security-settings/oauth2/domains",
+    "coveredBy": [
+      "admin.oauth-client-create",
+      "admin.oauth-client-edit",
+      "admin.oauth-client-delete",
+      "admin.oauth-domain-create",
+      "admin.oauth-domain-edit",
+      "admin.oauth-domain-bind",
+      "admin.oauth-domain-delete"
+    ]
+  },
+  {
+    "id": "clients",
+    "path": "/security-settings/oauth2/clients",
+    "coveredBy": [
+      "admin.oauth-client-create",
+      "admin.oauth-client-edit",
+      "admin.oauth-client-delete",
+      "admin.oauth-domain-create",
+      "admin.oauth-domain-edit",
+      "admin.oauth-domain-bind",
+      "admin.oauth-domain-delete"
+    ]
+  },
+  {
+    "id": "audit_log",
+    "path": "/security-settings/auditLogs",
+    "coveredBy": [
+      "admin.audit-query",
+      "admin.audit-details"
+    ]
+  },
+  {
+    "id": "alarms_center",
+    "path": "/alarms",
+    "coveredBy": [
+      "er39",
+      "er40",
+      "er41",
+      "er42",
+      "er43",
+      "er44"
+    ]
+  },
+  {
+    "id": "alarms",
+    "path": "/alarms/alarms",
+    "coveredBy": [
+      "er39",
+      "er40",
+      "er41",
+      "er42",
+      "er43",
+      "er44"
+    ]
+  },
+  {
+    "id": "alarm_rules",
+    "path": "/alarms/alarm-rules",
+    "coveredBy": [
+      "er60"
+    ]
+  },
+  {
+    "id": "dashboards",
+    "path": "/dashboards",
+    "coveredBy": [
+      "dash-list",
+      "dash-create-edit",
+      "dash-delete",
+      "dash-customers",
+      "dash-public",
+      "dash-public-render",
+      "dash-import-export",
+      "dash-native-config",
+      "dash-layout",
+      "dash-aliases",
+      "dash-states",
+      "dash-filters",
+      "dash-actions",
+      "dash-timewindow",
+      "dash-datasources",
+      "dash-bulk"
+    ]
+  },
+  {
+    "id": "devices",
+    "path": "/entities/devices",
+    "coveredBy": [
+      "er01",
+      "er02",
+      "er03",
+      "er04",
+      "er05",
+      "er06",
+      "er07",
+      "er08",
+      "er09",
+      "er10",
+      "er11",
+      "er27"
+    ]
+  },
+  {
+    "id": "assets",
+    "path": "/entities/assets",
+    "coveredBy": [
+      "er12",
+      "er13",
+      "er14",
+      "er15",
+      "er16"
+    ]
+  },
+  {
+    "id": "entity_views",
+    "path": "/entities/entityViews",
+    "coveredBy": [
+      "er17",
+      "er18",
+      "er19",
+      "er20"
+    ]
+  },
+  {
+    "id": "gateways",
+    "path": "/entities/gateways",
+    "coveredBy": [
+      "gateway-directory",
+      "gateway-install",
+      "gateway-grouped-config",
+      "gateway-legacy-config",
+      "gateway-credentials",
+      "gateway-connectors",
+      "gateway-templates",
+      "gateway-logs",
+      "gateway-rpc-children"
+    ]
+  },
+  {
+    "id": "device_profiles",
+    "path": "/profiles/deviceProfiles",
+    "coveredBy": [
+      "er21",
+      "er22",
+      "er23",
+      "er24",
+      "er25",
+      "er26",
+      "er28",
+      "bulk-device-profile"
+    ]
+  },
+  {
+    "id": "asset_profiles",
+    "path": "/profiles/assetProfiles",
+    "coveredBy": [
+      "er29",
+      "er30",
+      "bulk-asset-profile"
+    ]
+  },
+  {
+    "id": "customers",
+    "path": "/customers",
+    "coveredBy": [
+      "admin.customer-create",
+      "admin.customer-edit",
+      "admin.customer-delete",
+      "admin.user-create",
+      "admin.user-edit",
+      "admin.user-delete",
+      "admin.user-activation-link",
+      "admin.user-activation-resend",
+      "admin.user-enable",
+      "admin.user-impersonate",
+      "bulk-customer",
+      "bulk-user"
+    ]
+  },
+  {
+    "id": "calculated_fields",
+    "path": "/calculatedFields",
+    "coveredBy": [
+      "er54",
+      "er55",
+      "er56",
+      "er57",
+      "er58",
+      "er59",
+      "er61",
+      "er62",
+      "bulk-calculated-field"
+    ]
+  },
+  {
+    "id": "rule_chains",
+    "path": "/ruleChains",
+    "coveredBy": [
+      "er45",
+      "er46",
+      "er47",
+      "er49",
+      "er50",
+      "er51",
+      "er52",
+      "er53",
+      "bulk-rule-chain"
+    ]
+  },
+  {
+    "id": "edges",
+    "path": "/edgeManagement/instances",
+    "coveredBy": [
+      "edge-crud",
+      "edge-customer",
+      "edge-resources",
+      "edge-root-chain",
+      "edge-sync",
+      "edge-install-upgrade",
+      "edge-downlink",
+      "edge-detail-data",
+      "edge-rulechain-assignment"
+    ]
+  },
+  {
+    "id": "edge_instances",
+    "path": "/edgeManagement/instances",
+    "coveredBy": [
+      "edge-crud",
+      "edge-customer",
+      "edge-resources",
+      "edge-root-chain",
+      "edge-sync",
+      "edge-install-upgrade",
+      "edge-downlink",
+      "edge-detail-data",
+      "edge-rulechain-assignment"
+    ]
+  },
+  {
+    "id": "rulechain_templates",
+    "path": "/edgeManagement/ruleChains",
+    "coveredBy": [
+      "edge-crud",
+      "edge-customer",
+      "edge-resources",
+      "edge-root-chain",
+      "edge-sync",
+      "edge-install-upgrade",
+      "edge-downlink",
+      "edge-detail-data",
+      "edge-rulechain-assignment"
+    ]
+  },
+  {
+    "id": "otaUpdates",
+    "path": "/features/otaUpdates",
+    "coveredBy": [
+      "er63",
+      "er64",
+      "er65",
+      "bulk-ota"
+    ]
+  },
+  {
+    "id": "version_control",
+    "path": "/features/vc",
+    "coveredBy": [
+      "vc-repository-init",
+      "vc-auto-commit",
+      "vc-history-directory",
+      "vc-create",
+      "vc-restore",
+      "vc-diff",
+      "vc-request-status"
+    ]
+  },
+  {
+    "id": "api_usage",
+    "path": "/usage",
+    "coveredBy": [
+      "usage-entity-quota",
+      "usage-current-api",
+      "usage-history-aggregation",
+      "usage-queue-stats"
+    ]
+  },
+  {
+    "id": "trendz_settings",
+    "path": "/settings/trendz",
+    "coveredBy": [
+      "admin.trendz-settings"
+    ]
+  }
+]

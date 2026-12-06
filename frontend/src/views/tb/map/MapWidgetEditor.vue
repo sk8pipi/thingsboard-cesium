@@ -50,6 +50,7 @@
       </div>
 
       <div class="mw-editbar-right">
+        <button v-if="undergroundActive" class="mw-btn" type="button" @click="toggleUnderground">返回地表</button>
         <button v-if="canEditTemplate && editorMode === 'view'" class="mw-btn primary" type="button" @click="enterEdit">
           编辑
         </button>
@@ -59,7 +60,7 @@
             class="mw-btn"
             :class="{ active: editorMode === 'pickingPoint' }"
             type="button"
-            :disabled="editorMode !== 'editing' && editorMode !== 'pickingPoint'"
+            :disabled="undergroundActive || (editorMode !== 'editing' && editorMode !== 'pickingPoint')"
             @click="togglePickingPoint"
           >
             选点
@@ -67,13 +68,18 @@
           <button class="mw-btn" type="button" :disabled="editorMode !== 'editing'" @click="openAddPanel">
             添加部件
           </button>
-          <button class="mw-btn" type="button" :disabled="editorMode !== 'editing'" @click="openRemovedPoints">
+          <button
+            class="mw-btn"
+            type="button"
+            :disabled="undergroundActive || editorMode !== 'editing'"
+            @click="openRemovedPoints"
+          >
             已移除点位（{{ draftExcludedDeviceIds.length }}）
           </button>
           <button
             class="mw-btn"
             type="button"
-            :disabled="editorMode !== 'editing' || isSavingEdit"
+            :disabled="undergroundActive || editorMode !== 'editing' || isSavingEdit"
             @click="locationPanelVisible = true"
           >
             设备位置
@@ -128,6 +134,10 @@
         :mode="cesiumInteractionMode"
         :globe-only="templateGlobeOnly"
         :scene-models="templateScene.models"
+        :scene-globe="templateScene.globe"
+        :underground="undergroundActive"
+        :underground-view="templateScene.underground"
+        @resource-status="resourceStatuses = $event"
         :enable-sensor-type-styles="true"
         :device-profile-styles="effectiveProfileRules"
         :sensor-type-styles-ignore-offline="true"
@@ -264,6 +274,13 @@
         class="mw-top-bar"
         :config="templateTopBar"
         mode="editor"
+        :underground-enabled="templateScene.underground?.enabled"
+        :underground="undergroundActive"
+        @action="
+          (type) => {
+            if (type === 'underground') toggleUnderground();
+          }
+        "
         :dashboard-title="dashboardTemplate?.title || ''"
         :responsive-height="mapScreen.metrics.value.topBarHeight"
         :screen-scale="mapScreen.metrics.value.uiScale"
@@ -272,6 +289,11 @@
       <MapTopBarSettingsPanel
         v-if="canEditTemplate && editorMode === 'editing' && pageSettingsVisible"
         v-model="templateTopBar"
+        v-model:scene="templateScene"
+        :check-draft="checkSceneDraft"
+        :statuses="resourceStatuses"
+        :underground="undergroundActive"
+        @toggle-underground="toggleUnderground"
         class="mw-page-settings-panel"
         @close="pageSettingsVisible = false"
       />
@@ -714,6 +736,7 @@
     attachPoint,
     getEffectiveSceneModels,
     assertNoRemovedModelBindings,
+    BoundSceneModelError,
     isValidModelAnchor,
   } from './services/mapModelAnchorService';
   import { filterExcludedMapPoints } from './services/mapPointPositionService';
@@ -989,6 +1012,43 @@
   const appearancePanelVisible = ref(false);
   const sensorStylePanelVisible = ref(false);
   const pageSettingsVisible = ref(false);
+  const undergroundActive = ref(false);
+  const resourceStatuses = ref<Record<string, string>>({});
+  watch(
+    () => JSON.stringify(templateScene.value.globe ?? null),
+    () => {
+      undergroundActive.value = false;
+    },
+  );
+  watch(
+    () => templateScene.value.underground?.enabled,
+    (enabled) => {
+      if (!enabled) undergroundActive.value = false;
+    },
+  );
+  function toggleUnderground() {
+    if (
+      !templateScene.value.underground?.enabled ||
+      isSavingEdit.value ||
+      removedPointsLoading.value ||
+      (editorMode.value !== 'editing' && editorMode.value !== 'view')
+    )
+      return;
+    editPointId.value = '';
+    locationPanelVisible.value = false;
+    closeRemovedPoints();
+    undergroundActive.value = !undergroundActive.value;
+  }
+
+  function checkSceneDraft(scene: MapTemplateScene) {
+    const before = widgetSnapshot?.scene ?? templateScene.value;
+    assertNoRemovedModelBindings(
+      getEffectiveSceneModels(before.models, before.globeOnly),
+      getEffectiveSceneModels(scene.models, scene.globeOnly),
+      [...originalMapPoints.value, ...draftMapPoints.value],
+      (before.globe?.preset ?? 'default') !== (scene.globe?.preset ?? 'default'),
+    );
+  }
   const sensorStyleLoading = ref(false);
   const sensorStyleError = ref('');
   const sensorStyleTab = ref<'point' | 'type'>('point');
@@ -1405,7 +1465,12 @@
     sensorStylePanelVisible.value = false;
   }
   const canSaveEdit = computed(
-    () => !isSavingEdit.value && !removedPointsLoading.value && canEditTemplate.value && editorMode.value === 'editing',
+    () =>
+      !undergroundActive.value &&
+      !isSavingEdit.value &&
+      !removedPointsLoading.value &&
+      canEditTemplate.value &&
+      editorMode.value === 'editing',
   );
   const dashboardId = computed(() => String(route.query.dashboardId || ''));
   const isDashboardTemplateMode = computed(() => Boolean(dashboardId.value));
@@ -2394,6 +2459,7 @@
   }
 
   function startPickingPoint() {
+    if (undergroundActive.value) return false;
     if (editorMode.value !== 'editing' || isSavingEdit.value || removedPointsLoading.value) return false;
     closeRemovedPoints();
     clearPointPicking();
@@ -2441,6 +2507,7 @@
   }
 
   function openPointActions(point: MapPoint) {
+    if (undergroundActive.value) return;
     if (editorMode.value !== 'editing' || isSavingEdit.value) return;
     closeAllOverlays();
     editPointId.value = point.id;
@@ -2790,6 +2857,7 @@
   }
 
   function leaveEditMode() {
+    undergroundActive.value = false;
     restoredPositionReads.clear();
     clearDragHint();
     clearPointPicking();
@@ -2917,7 +2985,8 @@
       assertNoRemovedModelBindings(
         getEffectiveSceneModels(previous.scene.models, previous.scene.globeOnly),
         getEffectiveSceneModels(state.scene.models, state.scene.globeOnly),
-        state.mapPoints,
+        [...previous.mapPoints, ...state.mapPoints],
+        (previous.scene.globe?.preset ?? 'default') !== (state.scene.globe?.preset ?? 'default'),
       );
       if (
         !state.profileMigrationBackup &&
@@ -2970,8 +3039,11 @@
         leaveEditMode();
         void refreshTemplateRuntime();
       }
-    } catch {
-      if (!templateSaved) {
+    } catch (error) {
+      if (error instanceof BoundSceneModelError) {
+        errorMsg.value = error.message;
+        saveStatus.value = '';
+      } else if (!templateSaved) {
         errorMsg.value = '模板保存未确认成功，未执行设备坐标同步。草稿已保留，请检查权限/网络后重试。';
         saveStatus.value = '';
       } else {

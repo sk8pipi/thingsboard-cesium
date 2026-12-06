@@ -1,9 +1,13 @@
 <template>
-  <aside class="map-top-bar-settings" aria-label="大屏顶部栏设置">
+  <aside class="map-top-bar-settings" aria-label="大屏页面设置">
     <header class="map-top-bar-settings__header">
       <div>
         <strong>页面设置</strong>
-        <span>配置用户大屏顶部栏</span>
+      </div>
+      <div class="config-files">
+        <input ref="configFile" type="file" accept=".json,application/json" hidden @change="readConfig" />
+        <button type="button" @click="configFile?.click()">导入配置</button>
+        <button type="button" @click="exportConfig">导出配置</button>
       </div>
       <button
         class="map-top-bar-settings__icon-button"
@@ -16,7 +20,76 @@
       </button>
     </header>
 
-    <section class="map-top-bar-settings__section">
+    <section v-if="pendingFile" class="map-top-bar-settings__section">
+      <strong>{{ pendingName }}</strong>
+      <label v-for="key in availableGroups" :key="key">
+        <input v-model="selectedGroups" type="checkbox" :value="key" /> {{ groupNames[key] }}
+      </label>
+      <small>预览只更新所选分组。资源支持追加或替换，预览后可在编辑栏保存或取消。</small>
+      <div class="config-files">
+        <button type="button" :disabled="!selectedGroups.length" @click="previewFile">应用到草稿并预览</button>
+        <button type="button" @click="pendingFile = null">放弃导入</button>
+      </div>
+    </section>
+    <p v-if="feedback" role="status" class="config-feedback">{{ feedback }}</p>
+    <nav class="config-tabs" aria-label="页面设置分组">
+      <button v-for="key in pageGroups" :key="key" type="button" :aria-pressed="tab === key" @click="tab = key">
+        {{ groupNames[key] }}
+      </button>
+    </nav>
+    <section v-if="tab === 'resources'" class="map-top-bar-settings__section">
+      <a :href="oilfieldConfigUrl" download="油田场景配置.json">下载油田场景配置</a>
+      <p v-if="!resourceModels.length">此大屏当前仅显示地球。</p>
+      <article v-for="entry in resourceModels" :key="entry.id" class="resource-row">
+        <strong>{{ entry.name }}</strong>
+        <span>{{ entry.layer === 'underground' ? '地下' : '地表' }} · {{ statusText(entry) }}</span>
+        <small>{{ entry.source === 'ion' ? 'Cesium ion Asset ID ' + entry.assetId : displayUrl(entry.url) }}</small>
+      </article>
+      <details
+        ><summary>资源配置格式</summary>
+        <p
+          >可以引用 Cesium ion 的 3D Tiles Asset ID 或 tileset.json 地址。使用 add 追加模型，replace
+          替换资源清单。已定位资源使用 tileset 模式。局部模型使用 local
+          模式并提供经纬度、地形高度偏移、航向、俯仰、横滚和缩放。地下资源可用 scopeAssetId 指定 ThingsBoard 资产
+          UUID。</p
+        >
+        <pre>{{ resourceExample }}</pre>
+      </details>
+    </section>
+    <section v-if="tab === 'globe'" class="map-top-bar-settings__section">
+      <strong>{{ scene.globe?.preset === 'osm-ellipsoid' ? 'OpenStreetMap · 椭球地形' : '项目默认底图与地形' }}</strong>
+      <small v-if="scene.globe?.initialView">
+        初始视角经度 {{ scene.globe.initialView.longitude }}，纬度 {{ scene.globe.initialView.latitude }}， 椭球高度
+        {{ scene.globe.initialView.height }} m
+      </small>
+      <small v-else>由大屏按模型和点位自动取景。</small>
+    </section>
+    <section v-if="tab === 'underground'" class="map-top-bar-settings__section">
+      <label class="map-top-bar-settings__toggle"
+        ><strong>启用地下视图</strong>
+        <input type="checkbox" :checked="view.enabled" @change="patchView({ enabled: checkedValue($event) })" />
+      </label>
+      <label class="map-top-bar-settings__field">
+        <span>局部地表不透明度 · {{ Math.round(view.opacity * 100) }}%</span>
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          :value="view.opacity"
+          @input="patchView({ opacity: numberValue($event) })"
+        />
+      </label>
+      <small>已配置 {{ view.wells.length }} 口示意井。井口使用椭球高度，井深使用垂深，单位为米。</small>
+      <div class="config-files">
+        <button type="button" :disabled="!view.enabled" @click="emit('toggle-underground')">{{
+          underground ? '返回地表' : '预览地下视图'
+        }}</button>
+        <button type="button" @click="downloadExample">下载示意井配置</button>
+      </div>
+    </section>
+
+    <section v-if="tab === 'buttons'" class="map-top-bar-settings__section">
       <label class="map-top-bar-settings__toggle">
         <span>
           <strong>显示顶部栏</strong>
@@ -41,7 +114,7 @@
       </label>
     </section>
 
-    <section class="map-top-bar-settings__section">
+    <section v-if="tab === 'buttons'" class="map-top-bar-settings__section">
       <div class="map-top-bar-settings__section-title">品牌区域</div>
       <label class="map-top-bar-settings__toggle">
         <span>
@@ -141,7 +214,7 @@
       </label>
     </section>
 
-    <section class="map-top-bar-settings__section">
+    <section v-if="tab === 'buttons'" class="map-top-bar-settings__section">
       <div class="map-top-bar-settings__section-title">大屏标题</div>
       <label class="map-top-bar-settings__toggle">
         <span>
@@ -177,9 +250,9 @@
       </label>
     </section>
 
-    <section class="map-top-bar-settings__section">
+    <section v-if="tab === 'buttons'" class="map-top-bar-settings__section">
       <div class="map-top-bar-settings__section-title">功能按钮</div>
-      <div class="map-top-bar-settings__hint">管理员在此配置；画布预览按钮不会执行操作。</div>
+      <div class="map-top-bar-settings__hint">选择显示区域，用上下箭头调整同一区域内的顺序。</div>
       <div class="map-top-bar-settings__actions">
         <div v-for="(action, index) in orderedActions" :key="action.id" class="map-top-bar-settings__action">
           <label class="map-top-bar-settings__action-visible" :title="`显示${actionName(action.type)}按钮`">
@@ -199,11 +272,19 @@
             @input="patchAction(action.id, { label: textValue($event) })"
           />
           <div class="map-top-bar-settings__action-order">
+            <select
+              :aria-label="actionName(action.type) + '显示区域'"
+              :value="action.region ?? 'top'"
+              @change="patchAction(action.id, { region: textValue($event) === 'map' ? 'map' : 'top' })"
+            >
+              <option value="top">顶部栏</option
+              ><option value="map">地图右上</option>
+            </select>
             <button
               type="button"
               title="上移"
               aria-label="上移"
-              :disabled="index === 0"
+              :disabled="!canMoveAction(index, -1)"
               @click="moveAction(action.id, -1)"
             >
               <Icon icon="ant-design:arrow-up-outlined" :size="15" />
@@ -212,7 +293,7 @@
               type="button"
               title="下移"
               aria-label="下移"
-              :disabled="index === orderedActions.length - 1"
+              :disabled="!canMoveAction(index, 1)"
               @click="moveAction(action.id, 1)"
             >
               <Icon icon="ant-design:arrow-down-outlined" :size="15" />
@@ -231,14 +312,37 @@
   import { useMessage } from '/@/hooks/web/useMessage';
   import type { MapTopBarActionConfig, MapTopBarActionType, MapTopBarConfig } from '../mapTemplateConfig';
   import { resolveMapLogoImageSrc } from '../services/mapLogoImageService';
+  import { resolveMapPublicAssetUrl } from '../mapSceneConfig';
+  import {
+    defaultUndergroundView,
+    type MapTemplateScene,
+    type MapSceneModel,
+    type UndergroundView,
+  } from '../mapTemplateConfig';
+  import { getEffectiveSceneModels } from '../services/mapModelAnchorService';
+  import {
+    exportPageDocument,
+    readPageDocument,
+    importPageDraft,
+    pageGroups,
+    groupNames,
+    type PageGroup,
+    type PageDraft,
+  } from '../services/mapScenePageConfig';
 
   const props = defineProps<{
     modelValue: MapTopBarConfig;
+    scene: MapTemplateScene;
+    statuses: Record<string, string>;
+    underground: boolean;
+    checkDraft: (scene: MapTemplateScene) => void;
   }>();
 
   const emit = defineEmits<{
     'update:modelValue': [value: MapTopBarConfig];
     close: [];
+    'update:scene': [value: MapTemplateScene];
+    'toggle-underground': [];
   }>();
 
   const LOGO_MAX_FILE_SIZE = 2 * 1024 * 1024;
@@ -252,9 +356,130 @@
   let logoPreviewRequestId = 0;
   const { showMessage } = useMessage();
 
-  const orderedActions = computed(() =>
-    props.modelValue.actions.slice().sort((left, right) => left.order - right.order),
+  const tab = ref<PageGroup>('resources');
+  const oilfieldConfigUrl = resolveMapPublicAssetUrl(
+    'oilfield-demo/page-config.json',
+    import.meta.env.BASE_URL,
+    window.location.origin,
   );
+  const configFile = ref<HTMLInputElement>();
+  const pendingFile = ref<ReturnType<typeof readPageDocument> | null>(null);
+  const pendingName = ref('');
+  const feedback = ref('');
+  const selectedGroups = ref<PageGroup[]>([]);
+  const availableGroups = computed(() => pageGroups.filter((key) => pendingFile.value && key in pendingFile.value));
+  const view = computed(() => props.scene.underground ?? defaultUndergroundView());
+  const resourceModels = computed(() => getEffectiveSceneModels(props.scene.models, props.scene.globeOnly));
+  const resourceExample = JSON.stringify(
+    {
+      format: 'thingsboard-cesium-page',
+      version: 1,
+      resources: {
+        mode: 'add',
+        globeOnly: false,
+        models: [
+          {
+            id: 'well-01',
+            name: '井筒',
+            type: '3d-tiles',
+            source: 'url',
+            url: '/models/well-01/tileset.json',
+            positioning: 'tileset',
+            layer: 'underground',
+          },
+        ],
+      },
+    },
+    null,
+    2,
+  );
+  function displayUrl(value?: string) {
+    return (value ?? '').split(/[?#]/)[0].replace(/\/\/[^/]+@/, '//');
+  }
+  function statusText(model: MapSceneModel) {
+    const labels: Record<string, string> = { ready: '已就绪', loading: '加载中', failed: '加载失败', hidden: '已隐藏' };
+    return labels[props.statuses[model.id]] || (model.visible === false ? '已隐藏' : '待加载');
+  }
+  function patchView(patch: Partial<UndergroundView>) {
+    emit('update:scene', { ...props.scene, underground: { ...view.value, ...patch } });
+  }
+  function current(): PageDraft {
+    return { scene: props.scene, topBar: props.modelValue };
+  }
+  function download(value: unknown, filename: string) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function downloadExample() {
+    download(
+      {
+        format: 'thingsboard-cesium-page',
+        version: 1,
+        underground: {
+          enabled: true,
+          opacity: 0.25,
+          wells: [{ id: 'sample-well', name: '示意井 01', longitude: 116.4, latitude: 39.9, height: 50, depth: 1000 }],
+        },
+      },
+      '示意井配置.json',
+    );
+  }
+  function exportConfig() {
+    try {
+      download(exportPageDocument(current()), '大屏页面配置.json');
+      feedback.value = '已导出当前页面草稿';
+    } catch (error) {
+      feedback.value = (error as Error).message;
+    }
+  }
+  let readVersion = 0;
+  async function readConfig(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const version = ++readVersion;
+    pendingFile.value = null;
+    feedback.value = '';
+    try {
+      const doc = readPageDocument(await file.text());
+      if (version !== readVersion) return;
+      pendingFile.value = doc;
+      pendingName.value = file.name;
+      selectedGroups.value = [...availableGroups.value];
+    } catch (error) {
+      if (version === readVersion) feedback.value = '导入失败：' + (error as Error).message;
+    }
+  }
+  function previewFile() {
+    if (!pendingFile.value) return;
+    try {
+      const draft = importPageDraft(pendingFile.value, selectedGroups.value, current());
+      props.checkDraft(draft.scene);
+      emit('update:scene', draft.scene);
+      emit('update:modelValue', draft.topBar);
+      tab.value = selectedGroups.value[0];
+      pendingFile.value = null;
+      feedback.value = '已应用到草稿。核对地图后点击编辑栏的保存。';
+    } catch (error) {
+      feedback.value = (error as Error).message;
+    }
+  }
+
+  const orderedActions = computed(() => {
+    const actions = [...props.modelValue.actions].sort((left, right) => left.order - right.order);
+    return [...actions.filter((a) => a.region !== 'map'), ...actions.filter((a) => a.region === 'map')];
+  });
+
+  function canMoveAction(index: number, offset: number) {
+    const actions = orderedActions.value;
+    const neighbor = actions[index + offset];
+    return neighbor && (neighbor.region ?? 'top') === (actions[index].region ?? 'top');
+  }
 
   watch(
     () => props.modelValue.brand.logoUrl,
@@ -347,7 +572,7 @@
     const actions = orderedActions.value;
     const sourceIndex = actions.findIndex((action) => action.id === id);
     const targetIndex = sourceIndex + offset;
-    if (sourceIndex < 0 || targetIndex < 0 || targetIndex >= actions.length) return;
+    if (sourceIndex < 0 || !canMoveAction(sourceIndex, offset)) return;
 
     const reordered = actions.slice();
     const [action] = reordered.splice(sourceIndex, 1);
@@ -356,12 +581,16 @@
   }
 
   function actionName(type: MapTopBarActionType) {
+    if (type === 'assets') return '按资产显示';
+    if (type === 'underground') return '地下';
     if (type === 'overview') return '总览';
     if (type === 'settings') return '设置';
     return '全屏';
   }
 
   function actionIcon(type: MapTopBarActionType) {
+    if (type === 'assets') return 'ant-design:apartment-outlined';
+    if (type === 'underground') return 'ant-design:eye-outlined';
     if (type === 'overview') return 'ant-design:appstore-outlined';
     if (type === 'settings') return 'ant-design:setting-outlined';
     return 'ant-design:fullscreen-outlined';
@@ -369,6 +598,47 @@
 </script>
 
 <style scoped>
+  .config-tabs,
+  .map-top-bar-settings__header > .config-files,
+  .config-files {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .config-tabs,
+  .config-feedback {
+    padding: 10px 14px;
+    margin: 0;
+  }
+  .config-tabs button,
+  .config-files button,
+  .map-top-bar-settings select {
+    color: #e0f2fe;
+    background: #162c40;
+    border: 1px solid #365267;
+    border-radius: 4px;
+    padding: 5px 7px;
+    cursor: pointer;
+  }
+  .config-files button:disabled {
+    opacity: 0.5;
+  }
+  .config-tabs button[aria-pressed='true'] {
+    border-color: #38bdf8;
+  }
+  .resource-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px;
+  }
+  .resource-row small {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+  details pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   .map-top-bar-settings {
     display: grid;
     align-content: start;

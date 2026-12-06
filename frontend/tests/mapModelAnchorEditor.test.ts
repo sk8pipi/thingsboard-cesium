@@ -26,6 +26,7 @@ import {
   worldToLocation,
   getEffectiveSceneModels,
   assertNoRemovedModelBindings,
+  BoundSceneModelError,
 } from '../src/views/tb/map/services/mapModelAnchorService';
 import { unifiedDeviceLocationWriteCandidates } from '../src/views/tb/map/services/mapPointPositionService';
 import {
@@ -112,6 +113,7 @@ let canConfirm = true;
 let currentPick = true;
 let authRead: (id: string) => Promise<any> = async (id) => ({ id: { id }, name: '设备' });
 const globals: Record<string, any> = {
+  undergroundActive: ref(false),
   readDeviceProfile,
   defaultProfileRule,
   hydrateProfilePoint,
@@ -175,6 +177,7 @@ const globals: Record<string, any> = {
   attachPoint,
   isValidModelAnchor,
   getDeviceInfoById: (id: string) => authRead(id),
+  loadMapDeviceProfile: async (device: unknown) => device,
   loadDeviceMapPointLocation: async () => ({ ...ground, source: 'deviceInfo' }),
   upsertDraftPoint: (points: MapPoint[], point: MapPoint) => {
     const index = points.findIndex((item) => item.id === point.id);
@@ -214,6 +217,9 @@ const { api: editor } = compileFunctions(
   globals,
 );
 
+globals.undergroundActive.value = true;
+assert.equal(editor.startPickingPoint(), false, '地下预览不可选点');
+globals.undergroundActive.value = false;
 await editor.startRelocatingPoint(original);
 assert.equal(globals.editorMode.value, 'pickingPoint');
 editor.onMapPicked(picked);
@@ -362,6 +368,7 @@ const saveGlobals: Record<string, any> = {
   DASHBOARD_MAP_WIDGET_CONFIG_KEY: 'map',
   getEffectiveSceneModels,
   assertNoRemovedModelBindings,
+  BoundSceneModelError,
   closeRemovedPoints() {},
   persistEditorState: async (state: any) => {
     events.push('template');
@@ -430,6 +437,29 @@ assert.deepEqual(events, ['template', 'device', 'template'], '可重试未知/�
 assert.equal(persisted.mapPoints[0].deviceLocationSynced, true);
 assert.equal(saveGlobals.editorMode.value, 'view');
 assert.equal(saveGlobals.isSavingEdit.value, false);
+
+// 页面配置保存需重新检查服务端当前绑定；仅改变地下展示时不写设备位置。
+const savedScreen = createDefaultMapTemplateState();
+savedScreen.scene = { globeOnly: false, terrains: [], models: [model] };
+savedScreen.mapPoints = [{ ...original, modelAnchor: anchor, positionSource: 'device' }];
+const modifiedScreen = clone(savedScreen);
+modifiedScreen.scene.models[0].scale = 2;
+modifiedScreen.scene.underground = { enabled: true, opacity: 0.3, wells: [] };
+const { api: pageSaver } = compileFunctions(['saveEdit', 'adoptSavedState'], {
+  ...saveGlobals,
+  getEditorState: () => clone(modifiedScreen),
+  getWritableDashboard: async () => ({ id: { id: 'dashboard-1' }, configuration: { map: savedScreen } }),
+  getChangedDeviceLocationPoints: () => [],
+});
+saveGlobals.editorMode.value = 'editing';
+events.length = 0;
+await pageSaver.saveEdit();
+assert.deepEqual(events, []);
+assert.match(saveGlobals.errorMsg.value, /楼栋.*1 个点位/);
+modifiedScreen.scene.models = clone(savedScreen.scene.models);
+await pageSaver.saveEdit();
+assert.deepEqual(events, ['template']);
+assert.deepEqual(persisted.mapPoints, savedScreen.mapPoints);
 
 // 部件配置不能越过顶部保存门禁。
 let bypassWrites = 0;

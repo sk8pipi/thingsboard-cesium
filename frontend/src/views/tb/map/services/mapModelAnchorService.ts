@@ -195,9 +195,49 @@ export function modelAnchorStatusText(status: ModelAnchorStatus): string {
   }[status];
 }
 
-export function assertNoRemovedModelBindings(previous: MapSceneModel[], next: MapSceneModel[], points: MapPoint[]) {
-  const nextIds = new Set(next.map((model) => model.id));
-  const removedIds = new Set(previous.filter((model) => !nextIds.has(model.id)).map((model) => model.id));
-  const affected = points.filter((point) => point.modelAnchor && removedIds.has(point.modelAnchor.modelId));
-  if (affected.length) throw new Error(`移除模型会影响 ${affected.length} 个点位，请先重新绑定或解除绑定`);
+export class BoundSceneModelError extends Error {}
+
+export function assertNoRemovedModelBindings(
+  previous: MapSceneModel[],
+  next: MapSceneModel[],
+  points: MapPoint[],
+  terrainChanged = false,
+) {
+  const nextById = new Map(next.map((model) => [model.id, model]));
+  for (const before of previous) {
+    const after = nextById.get(before.id);
+    const terrainAffectsModel = terrainChanged && before.positioning !== 'tileset';
+    if (after && !terrainAffectsModel && bindingBasis(before) === bindingBasis(after)) continue;
+    const affected = new Set(points.filter((p) => p.modelAnchor?.modelId === before.id).map((p) => p.entityId));
+    if (affected.size)
+      throw new BoundSceneModelError(
+        `“${before.name}”的场景变更会影响 ${affected.size} 个点位，请先重新绑定或解除绑定并保存`,
+      );
+  }
+}
+
+function bindingBasis(model: MapSceneModel) {
+  const placement =
+    model.positioning === 'tileset'
+      ? ['tileset']
+      : [
+          'local',
+          model.longitude,
+          model.latitude,
+          model.heightOffset ?? model.height ?? 0,
+          model.heading ?? 0,
+          model.pitch ?? 0,
+          model.roll ?? 0,
+          model.scale ?? 1,
+        ];
+  return JSON.stringify([
+    model.source,
+    model.assetId,
+    model.url,
+    model.revision ?? '',
+    model.layer ?? 'surface',
+    model.visible !== false,
+    model.scopeAssetId ?? '',
+    placement,
+  ]);
 }

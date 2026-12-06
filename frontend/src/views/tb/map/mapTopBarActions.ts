@@ -29,6 +29,8 @@ type MapTopBarActionDefinition = {
 };
 
 export const MAP_TOP_BAR_ACTION_REGISTRY: Record<MapTopBarActionType, MapTopBarActionDefinition> = {
+  assets: { authorities: [Authority.CUSTOMER_USER] },
+  underground: { authorities: AUTHENTICATED_AUTHORITIES },
   overview: {
     authorities: AUTHENTICATED_AUTHORITIES,
   },
