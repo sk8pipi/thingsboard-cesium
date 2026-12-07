@@ -101,7 +101,7 @@
             </div>
 
             <div v-if="!visibleRows.length && !error" class="map-asset-selector__state">
-              {{ assets.length ? '没有匹配的资产' : '当前权限范围内没有资产' }}
+              {{ assets.length ? '没有匹配的资产' : '当前大屏没有关联资产' }}
             </div>
           </div>
 

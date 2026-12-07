@@ -1,4 +1,5 @@
 import {
+  ArcType,
   BoundingSphere,
   Cartesian2,
   Cartesian3,
@@ -8,8 +9,10 @@ import {
   HeadingPitchRange,
   Math as CesiumMath,
   Matrix4,
+  PerspectiveFrustum,
   Rectangle,
   VerticalOrigin,
+  type Cesium3DTileset,
   type Viewer,
 } from 'cesium';
 import type { UndergroundWell } from './mapTemplateConfig';
@@ -34,6 +37,8 @@ function snapshotSurface(viewer: Viewer) {
 export class CesiumUndergroundView {
   private surface?: ReturnType<typeof snapshotSurface>;
   private wells = new CustomDataSource('underground-wells');
+  private boreAxes = new CustomDataSource('oilfield-bore-axes');
+  private boreAxesTileset?: Cesium3DTileset;
   private wellKey = '';
   private wellBounds: BoundingSphere[] = [];
   private focusKey = '';
@@ -41,6 +46,35 @@ export class CesiumUndergroundView {
 
   constructor(private viewer: Viewer) {
     void viewer.dataSources.add(this.wells);
+    void viewer.dataSources.add(this.boreAxes);
+  }
+
+  updateOilfieldAxes(tileset: Cesium3DTileset | undefined, picking: boolean) {
+    this.boreAxes.show = Boolean(tileset) && !picking;
+    if (this.boreAxesTileset === tileset) return;
+    this.boreAxesTileset = tileset;
+    this.boreAxes.entities.removeAll();
+
+    const axes = tileset?.extras?.oilfieldBoreAxes;
+    if (!tileset || !Array.isArray(axes)) return;
+    for (const axis of axes) {
+      const well = axis?.well;
+      const packed = axis?.positions;
+      if (well !== 'INJ-01' && well !== 'PROD-01') continue;
+      if (!Array.isArray(packed) || packed.length < 6 || packed.length % 3 || !packed.every(Number.isFinite)) continue;
+      const positions = Cartesian3.unpackArray(packed).map((position) =>
+        Matrix4.multiplyByPoint(tileset.modelMatrix, position, position),
+      );
+      this.boreAxes.entities.add({
+        name: `${well} 井轨迹`,
+        polyline: {
+          positions,
+          arcType: ArcType.NONE,
+          width: well === 'PROD-01' ? 8 : 5,
+          material: Color.fromCssColorString(well === 'PROD-01' ? '#ffeb3b' : '#88d5ef').withAlpha(0.92),
+        },
+      });
+    }
   }
 
   private renderWells(wells: UndergroundWell[]) {
@@ -84,7 +118,14 @@ export class CesiumUndergroundView {
     });
   }
 
-  update(active: boolean, opacity: number, wells: UndergroundWell[], tilesetBounds: BoundingSphere[], scope: string) {
+  update(
+    active: boolean,
+    opacity: number,
+    wells: UndergroundWell[],
+    undergroundBounds: BoundingSphere[],
+    scope: string,
+    surfacePointBounds?: BoundingSphere,
+  ) {
     const { scene, camera } = this.viewer;
     if (active && !this.surface) {
       camera.cancelFlight();
@@ -92,43 +133,48 @@ export class CesiumUndergroundView {
     }
     if (!this.surface) return;
     this.renderWells(active ? wells : []);
-    const allBounds = [...this.wellBounds, ...tilesetBounds];
-    if (!active || !allBounds.length) {
+    const belowGroundBounds = [...this.wellBounds, ...undergroundBounds];
+    const translucent = scene.globe.translucency;
+    if (!active || !belowGroundBounds.length) {
       const saved = this.surface;
-      const translucent = scene.globe.translucency;
       translucent.enabled = saved.enabled;
       translucent.rectangle = saved.rectangle;
       translucent.frontFaceAlpha = saved.front;
       translucent.backFaceAlpha = saved.back;
       scene.globe.depthTestAgainstTerrain = saved.depthTest;
       scene.screenSpaceCameraController.enableCollisionDetection = saved.collisions;
-      if (this.bounds || !active) {
-        camera.cancelFlight();
-        camera.setView({
-          destination: saved.destination,
-          orientation: saved.orientation,
-          endTransform: saved.endTransform,
-        });
+      if (!active || !surfacePointBounds) {
+        if (this.bounds || !active) {
+          camera.cancelFlight();
+          camera.setView({
+            destination: saved.destination,
+            orientation: saved.orientation,
+            endTransform: saved.endTransform,
+          });
+        }
+        this.bounds = undefined;
+        this.focusKey = '';
+        if (!active) this.surface = undefined;
+        scene.requestRender();
+        return;
       }
-      this.bounds = undefined;
-      this.focusKey = '';
-      if (!active) this.surface = undefined;
-      scene.requestRender();
-      return;
+    } else {
+      const bounds = BoundingSphere.fromBoundingSpheres(belowGroundBounds);
+      const cartographic = Cartographic.fromCartesian(bounds.center);
+      const windowBounds = new BoundingSphere(
+        bounds.center,
+        Math.max(150, bounds.radius * 4, Math.abs(cartographic?.height ?? 0) * 4),
+      );
+      translucent.rectangle = Rectangle.fromBoundingSphere(windowBounds, scene.globe.ellipsoid);
+      translucent.frontFaceAlpha = opacity;
+      translucent.backFaceAlpha = opacity;
+      translucent.enabled = true;
+      scene.globe.depthTestAgainstTerrain = false;
+      scene.screenSpaceCameraController.enableCollisionDetection = false;
     }
-    this.bounds = BoundingSphere.fromBoundingSpheres(allBounds);
-    const cartographic = Cartographic.fromCartesian(this.bounds.center);
-    const windowBounds = new BoundingSphere(
-      this.bounds.center,
-      Math.max(150, this.bounds.radius * 4, Math.abs(cartographic?.height ?? 0) * 4),
+    this.bounds = BoundingSphere.fromBoundingSpheres(
+      surfacePointBounds ? [...belowGroundBounds, surfacePointBounds] : belowGroundBounds,
     );
-    const translucent = scene.globe.translucency;
-    translucent.rectangle = Rectangle.fromBoundingSphere(windowBounds, scene.globe.ellipsoid);
-    translucent.frontFaceAlpha = opacity;
-    translucent.backFaceAlpha = opacity;
-    translucent.enabled = true;
-    scene.globe.depthTestAgainstTerrain = false;
-    scene.screenSpaceCameraController.enableCollisionDetection = false;
     if (scope !== this.focusKey) {
       this.focusKey = scope;
       this.focus();
@@ -139,11 +185,16 @@ export class CesiumUndergroundView {
   focus() {
     if (!this.bounds) return;
     const camera = this.viewer.camera;
+    const frustum = camera.frustum;
+    let range = Math.max(50, this.bounds.radius * 3.2);
+    if (frustum instanceof PerspectiveFrustum && frustum.fovy && frustum.aspectRatio) {
+      const verticalHalfFov = frustum.fovy / 2;
+      const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * frustum.aspectRatio);
+      const halfFov = Math.min(verticalHalfFov, horizontalHalfFov);
+      range = Math.max(range, (this.bounds.radius * 1.1) / Math.sin(halfFov));
+    }
     camera.cancelFlight();
-    camera.viewBoundingSphere(
-      this.bounds,
-      new HeadingPitchRange(0, CesiumMath.toRadians(-25), Math.max(50, this.bounds.radius * 3.2)),
-    );
+    camera.viewBoundingSphere(this.bounds, new HeadingPitchRange(0, CesiumMath.toRadians(-25), range));
     camera.lookAtTransform(Matrix4.IDENTITY);
   }
 }

@@ -21,6 +21,7 @@
       <template #runtime-actions="{ label }">
         <MapAssetSelector
           v-if="showAssetSelector"
+          :key="currentAssignedTemplateDashboardId"
           :label="label"
           :assets="assetSelectorOptions"
           :tree="assetTree"
@@ -50,7 +51,8 @@
       :scene-globe="assignedTemplateState?.scene.globe"
       :underground="undergroundActive"
       :underground-view="assignedTemplateState?.scene.underground"
-      :underground-asset-ids="appliedUndergroundAssetIds"
+      :underground-focus-asset-id="appliedAssetId"
+      :underground-device-overview="isCustomerUserMap"
       :enable-sensor-type-styles="enableMapSensorTypeStyles"
       :device-profile-styles="assignedTemplateState?.deviceProfileStyles || {}"
       :resolution-scale="mapScreen.metrics.value.cesiumResolutionScale"
@@ -118,7 +120,7 @@
     mergeDeviceMapPoint,
     mergePointRuntimeFields,
   } from './services/mapPointPositionService';
-  import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
   import { useRouter } from 'vue-router';
   import { useUserStore } from '/@/store/modules/user';
   import { PageEnum } from '/@/enums/pageEnum';
@@ -185,7 +187,9 @@
   import {
     createAssetRelationCache,
     loadMapAssetHierarchy,
-    type MapAssetTreeNode,
+    scopeMapAssetHierarchy,
+    type MapAssetOption,
+    type MapAssetScope,
   } from './services/mapAssetHierarchyService';
   import {
     clearSelectedMapTemplateId,
@@ -195,11 +199,6 @@
 
   const DEVICE_POINT_REFRESH_MS = 30000;
   type AssignedTemplateState = MapTemplateState;
-  type MapAssetSelectorOption = {
-    id: string;
-    name: string;
-    description?: string;
-  };
   type CesiumMapExpose = {
     flyToPoint: (point: MapPointLocation) => void;
     flyToOverview: () => void | Promise<void>;
@@ -282,9 +281,7 @@
     ...mapScreen.cssVars.value,
   }));
   const currentAssignedTemplateDashboardId = ref('');
-  const assetSelectorOptions = ref<MapAssetSelectorOption[]>([]);
-  const assetTree = ref<MapAssetTreeNode[]>([]);
-  const assetTreeWarning = ref('');
+  const assetCatalog = shallowRef<Awaited<ReturnType<typeof loadMapAssetHierarchy>> | null>(null);
   function newAssetRelationCache() {
     return createAssetRelationCache((assetId) =>
       findRelationListByFromAndType({
@@ -298,53 +295,81 @@
   let assetRelations = newAssetRelationCache();
   const requestedAssetId = ref('');
   const appliedAssetId = ref('');
-  const appliedUndergroundAssetIds = ref<string[] | null>(null);
   const undergroundActive = ref(false);
   watch(currentAssignedTemplateDashboardId, () => {
     undergroundActive.value = false;
   });
-  watch(
-    () => {
-      const button = topBarConfig.value.actions.find((a) => a.type === 'underground');
-      return (
-        assignedTemplateState.value?.scene.underground?.enabled &&
-        button?.visible &&
-        (button.region === 'map' || topBarConfig.value.visible)
-      );
-    },
-    (available) => {
-      if (!available) undergroundActive.value = false;
-    },
+  const undergroundAvailable = computed(() => {
+    const button = topBarConfig.value.actions.find((a) => a.type === 'underground');
+    return (
+      assignedTemplateState.value?.scene.underground?.enabled &&
+      button?.visible &&
+      (button.region === 'map' || topBarConfig.value.visible)
+    );
+  });
+  watch(undergroundAvailable, (available) => {
+    if (!available) undergroundActive.value = false;
+  });
+  const assetScope = computed<MapAssetScope>((previous) => {
+    const template = assignedTemplateState.value;
+    const deviceIds = new Set<string>();
+    if (template) {
+      for (const point of filterExcludedMapPoints(template.mapPoints, template.excludedDeviceIds)) {
+        if (point.entityType === 'DEVICE' && point.entityId) deviceIds.add(point.entityId);
+      }
+    }
+    // Runtime status updates also replace the point array. Reuse the scope when its IDs are unchanged.
+    if (
+      previous &&
+      previous.deviceIds.size === deviceIds.size &&
+      [...deviceIds].every((id) => previous.deviceIds.has(id))
+    ) {
+      return previous;
+    }
+    return { deviceIds };
+  });
+  const scopedAssetCatalog = computed(() =>
+    assetCatalog.value ? scopeMapAssetHierarchy(assetCatalog.value, assetScope.value) : null,
+  );
+  const assetSelectorOptions = computed(() => scopedAssetCatalog.value?.assets ?? []);
+  const assetTree = computed(() => scopedAssetCatalog.value?.roots ?? []);
+  const assetTreeWarning = computed(() =>
+    assetCatalog.value?.cycleDetected ? '检测到循环资产关系，已停止循环展开，请联系管理员检查关联。' : '',
   );
   const appliedAssetDeviceIds = ref<Set<string> | null>(null);
   const assetCatalogLoading = ref(false);
-  const assetCatalogLoaded = ref(false);
   const assetRelationResolving = ref(false);
   const assetCatalogError = ref('');
   const assetRelationError = ref('');
   const showAssetSelector = computed(() => {
     const action = topBarConfig.value.actions.find((item) => item.type === 'assets');
-    return isCustomerUserMap.value && action?.visible && (action.region === 'map' || topBarConfig.value.visible);
+    return Boolean(
+      isCustomerUserMap.value &&
+        currentAssignedTemplateDashboardId.value &&
+        assignedTemplateState.value &&
+        action?.visible &&
+        (action.region === 'map' || topBarConfig.value.visible),
+    );
   });
-  watch(showAssetSelector, (visible) => {
-    if (visible) {
-      void loadAssetCatalog();
-    } else {
-      ++assetCatalogRequestId;
-      assetCatalogLoading.value = false;
+  watch([currentAssignedTemplateDashboardId, showAssetSelector], ([, visible]) => {
+    assetCatalogRequestId += 1;
+    assetCatalogLoading.value = false;
+    assetCatalog.value = null;
+    assetCatalogError.value = '';
+    resetAssetSelection();
+    if (visible) void loadAssetCatalog();
+  });
+  watch(assetScope, () => {
+    const available = scopedAssetCatalog.value?.assetIds;
+    if (!available) return;
+    if (
+      (requestedAssetId.value && !available.has(requestedAssetId.value)) ||
+      (appliedAssetId.value && !available.has(appliedAssetId.value))
+    ) {
       clearAssetSelection();
     }
   });
   const assetFilterError = computed(() => assetCatalogError.value || assetRelationError.value);
-  const assetFilterStorageDashboardId = computed(
-    () =>
-      currentAssignedTemplateDashboardId.value ||
-      String(
-        userStore.getUserInfo?.additionalInfo?.homeDashboardId ||
-          userStore.getUserInfo?.additionalInfo?.defaultDashboardId ||
-          'map-home',
-      ),
-  );
   const storageKey = computed(() => getMapWidgetStorageKey());
   const assignedTemplateMapPoints = computed(() => assignedTemplateState.value?.mapPoints || []);
   const assignedTemplateRuntimeDevices = computed(() => assignedTemplateRuntimeDeviceMap.value);
@@ -388,21 +413,18 @@
   });
   const showWidgetLayer = computed(() => isCustomerUserMap.value && hasAssignedTemplate.value);
   const filteredMapPoints = computed(() => filterMapPointsByDeviceIds(mapPoints.value, appliedAssetDeviceIds.value));
+  const viewMapPoints = computed(() => {
+    if (showDefaultGlobeOnly.value) return [];
+    return filteredMapPoints.value.filter(
+      (point) => hasRenderableLocation(point) && (undergroundActive.value || point.sceneLayer !== 'underground'),
+    );
+  });
   const visibleSensorPoints = computed(() =>
-    showDefaultGlobeOnly.value
-      ? []
-      : filteredMapPoints.value.filter(
-          (point): point is SensorMapPoint => point.type === 'sensor' && hasRenderableLocation(point),
-        ),
+    viewMapPoints.value.filter((point): point is SensorMapPoint => point.type === 'sensor'),
   );
   const visibleCameraPoints = computed(() =>
-    showDefaultGlobeOnly.value
-      ? []
-      : filteredMapPoints.value.filter(
-          (point): point is CameraMapPoint => point.type === 'camera' && hasRenderableLocation(point),
-        ),
+    viewMapPoints.value.filter((point): point is CameraMapPoint => point.type === 'camera'),
   );
-  const visibleMapPoints = computed<MapPoint[]>(() => [...visibleSensorPoints.value, ...visibleCameraPoints.value]);
   const appliedAssetName = computed(
     () => assetSelectorOptions.value.find((asset) => asset.id === appliedAssetId.value)?.name || '所选资产',
   );
@@ -578,7 +600,7 @@
   function getAssetFilterStorageIdentity() {
     return {
       userId: userStore.getUserInfo?.id?.id || '',
-      dashboardId: assetFilterStorageDashboardId.value,
+      dashboardId: currentAssignedTemplateDashboardId.value,
     };
   }
 
@@ -604,7 +626,7 @@
   }
 
   function toAssetSelectorOptions(assets: readonly AssetInfo[]) {
-    const options = new Map<string, MapAssetSelectorOption>();
+    const options = new Map<string, MapAssetOption>();
     assets.forEach((asset) => {
       const id = String(asset.id?.id || '').trim();
       if (!id || options.has(id)) return;
@@ -622,14 +644,17 @@
     return [...options.values()].sort((left, right) => left.name.localeCompare(right.name, 'zh-CN'));
   }
 
-  function clearAssetSelection() {
+  function resetAssetSelection() {
     assetFilterRequestId += 1;
     requestedAssetId.value = '';
     appliedAssetId.value = '';
-    appliedUndergroundAssetIds.value = null;
     appliedAssetDeviceIds.value = null;
     assetRelationResolving.value = false;
     assetRelationError.value = '';
+  }
+
+  function clearAssetSelection() {
+    resetAssetSelection();
     const { userId, dashboardId } = getAssetFilterStorageIdentity();
     clearSelectedMapAssetId(userId, dashboardId);
   }
@@ -653,11 +678,12 @@
       return;
     }
 
-    if (assetCatalogLoaded.value && !assetSelectorOptions.value.some((asset) => asset.id === normalizedAssetId)) {
+    if (!scopedAssetCatalog.value?.assetIds.has(normalizedAssetId)) {
       clearAssetSelection();
       return;
     }
 
+    const { userId, dashboardId } = getAssetFilterStorageIdentity();
     const requestId = ++assetFilterRequestId;
     requestedAssetId.value = normalizedAssetId;
     assetRelationResolving.value = true;
@@ -668,9 +694,7 @@
       if (requestId !== assetFilterRequestId) return;
 
       appliedAssetId.value = normalizedAssetId;
-      appliedUndergroundAssetIds.value = [...result.assetIds];
       appliedAssetDeviceIds.value = result.deviceIds;
-      const { userId, dashboardId } = getAssetFilterStorageIdentity();
       saveSelectedMapAssetId(userId, dashboardId, normalizedAssetId);
     } catch (error) {
       if (requestId !== assetFilterRequestId) return;
@@ -678,9 +702,7 @@
       if (status === 403 || status === 404) {
         const assetName = assetDisplayName(normalizedAssetId);
         clearAssetSelection();
-        assetSelectorOptions.value = assetSelectorOptions.value.filter((asset) => asset.id !== normalizedAssetId);
-        assetTree.value = [];
-        assetCatalogLoaded.value = false;
+        assetCatalog.value = null;
         assetRelationError.value = `${assetName}已删除或当前账号无权访问，已恢复显示全部资产`;
       } else {
         assetRelationError.value = assetRelationErrorMessage(error, normalizedAssetId);
@@ -719,17 +741,14 @@
         () => requestId === assetCatalogRequestId,
       );
       if (requestId !== assetCatalogRequestId) return;
-      assetSelectorOptions.value = options;
-      assetTree.value = hierarchy.roots;
-      assetTreeWarning.value = hierarchy.cycleDetected
-        ? '检测到循环资产关系，已停止循环展开，请联系管理员检查关联。'
-        : '';
-      assetCatalogLoaded.value = true;
+      assetCatalog.value = hierarchy;
       const { userId, dashboardId } = getAssetFilterStorageIdentity();
       const storedAssetId = loadSelectedMapAssetId(userId, dashboardId);
       const candidateAssetId = requestedAssetId.value || storedAssetId;
-      if (candidateAssetId && assetSelectorOptions.value.some((asset) => asset.id === candidateAssetId)) {
+      const available = scopedAssetCatalog.value?.assetIds;
+      if (candidateAssetId && available?.has(candidateAssetId)) {
         assetIdToRestore = candidateAssetId;
+        if (appliedAssetId.value && !available.has(appliedAssetId.value)) clearAssetSelection();
       } else if (candidateAssetId) {
         clearAssetSelection();
       }
@@ -752,7 +771,7 @@
   }
 
   function retryAssetFilter() {
-    if (assetCatalogError.value || !assetCatalogLoaded.value) {
+    if (assetCatalogError.value || !assetCatalog.value) {
       assetRelationError.value = '';
       void loadAssetCatalog();
       return;
@@ -977,7 +996,7 @@
   function findAlarmPoint(payload: AlarmFocusPayload) {
     const pointId = payload.pointId || '';
     const originatorId = payload.originatorId || '';
-    return visibleMapPoints.value.find((point) => {
+    return viewMapPoints.value.find((point) => {
       if (pointId && point.id === pointId) return true;
       if (originatorId && point.entityId === originatorId) return true;
       return false;
@@ -1258,7 +1277,6 @@
     document.addEventListener('keydown', onMapKeydown);
     datasourceRuntime.connect();
     await loadAssignedCustomerTemplate();
-    void loadAssetCatalog();
     if (!isSysAdminMap.value && !isCustomerUserMap.value) {
       void refreshDeviceMapPoints();
       devicePointRefreshTimer = window.setInterval(refreshDeviceMapPoints, DEVICE_POINT_REFRESH_MS);

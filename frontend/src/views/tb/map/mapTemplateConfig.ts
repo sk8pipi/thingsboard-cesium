@@ -7,13 +7,16 @@ import type { MapPoint } from './types/mapPointTypes';
 import type { TemplatePointLike } from '../dashboard/runtime/widgets/aggregate/templateDeviceResolver';
 
 /** 仅保留业务筛选/采集字段，不保存安装坐标、模型锚点或历史位置。 */
-export function toMapBusinessBinding(point: TemplatePointLike): TemplatePointLike {
+type MapBusinessBinding = TemplatePointLike & Pick<MapPoint, 'sceneLayer'>;
+
+export function toMapBusinessBinding(point: MapBusinessBinding): MapBusinessBinding {
   return {
     entityType: point.entityType,
     entityId: point.entityId,
     entityName: point.entityName,
     name: point.name,
     type: point.type,
+    ...(point.sceneLayer === 'underground' ? { sceneLayer: point.sceneLayer } : {}),
     deviceCategory: point.deviceCategory,
     deviceProfile: point.deviceProfile,
     deviceProfileId: point.deviceProfileId,
@@ -71,7 +74,8 @@ export type UndergroundWell = {
   scopeAssetId?: string;
 };
 
-export type UndergroundView = { enabled: boolean; opacity: number; wells: UndergroundWell[] };
+export const DEFAULT_UNDERGROUND_BRIGHTNESS = 1.5;
+export type UndergroundView = { enabled: boolean; opacity: number; brightness?: number; wells: UndergroundWell[] };
 
 export function defaultUndergroundView(): UndergroundView {
   return { enabled: false, opacity: 0.25, wells: [] };
@@ -281,7 +285,7 @@ export type MapTemplateState = {
   excludedDeviceIds: string[];
   /** 移除点的类型提示，不保存旧位置或模型绑定。 */
   excludedPointTypes: Record<string, 'sensor' | 'camera'>;
-  excludedDeviceBindings: Record<string, TemplatePointLike>;
+  excludedDeviceBindings: Record<string, MapBusinessBinding>;
   sensorPopupBindings: SensorPopupBinding;
   sensorDeviceTypeStyles: SensorDeviceTypeStyles;
   deviceProfileStyles: DeviceProfileRules;

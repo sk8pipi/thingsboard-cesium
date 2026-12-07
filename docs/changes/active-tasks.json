@@ -24,7 +24,7 @@
       "owner": "主 Agent",
       "taskDirectory": "docs/changes/map-underground-view",
       "worktree": ".",
-      "fileScopes": ["docs/changes/map-underground-view", "frontend/src/views/tb/map", "frontend/tests/mapScenePageConfig.test.ts", "frontend/tests/mapModelAnchorEditor.test.ts", "frontend/tests/mapUndergroundWebgl.cjs", "frontend/public/oilfield-demo", "frontend/scripts/export-oilfield-tiles.cjs", "docs/ai/map-scene-page-architecture.md", "docs/ai/architecture-index.md", "docs/ai/map-model-anchor-architecture.md"],
+      "fileScopes": ["docs/changes/map-underground-view", "frontend/src/views/tb/map", "frontend/tests/mapScenePageConfig.test.ts", "frontend/tests/mapModelAnchorEditor.test.ts", "frontend/tests/mapUndergroundWebgl.cjs", "frontend/tests/mapUnifiedPick.test.ts", "frontend/public/oilfield-demo", "frontend/scripts/export-oilfield-tiles.cjs", "docs/ai/map-scene-page-architecture.md", "docs/ai/architecture-index.md", "docs/ai/map-model-anchor-architecture.md"],
       "sharedResources": [],
       "lastUpdated": "2026-12-06"
     }

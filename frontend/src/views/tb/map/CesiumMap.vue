@@ -22,7 +22,7 @@
 <script setup lang="ts">
   import { resolveProfilePointStyle, type DeviceProfileRules } from './services/deviceProfilePresentation';
   import { createProfileBillboardCache } from './services/profileBillboardCache';
-  import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import * as Cesium from 'cesium';
   import type { CameraMapPoint, MapPointLocation, MapPickedLocation, SensorMapPoint } from './types/mapPointTypes';
   import { MODEL_AUTO_FLY_VIEW, resolveMapPublicAssetUrl } from './mapSceneConfig';
@@ -37,7 +37,13 @@
     type AnchoredLocation,
     type SceneModelRuntime,
   } from './services/mapModelAnchorService';
-  import type { MapSceneGlobe, MapSceneModel, MapSceneView, UndergroundView } from './mapTemplateConfig';
+  import {
+    DEFAULT_UNDERGROUND_BRIGHTNESS,
+    type MapSceneGlobe,
+    type MapSceneModel,
+    type MapSceneView,
+    type UndergroundView,
+  } from './mapTemplateConfig';
   import { CesiumUndergroundView } from './cesiumUndergroundView';
   import {
     buildSensorPointBillboard,
@@ -62,8 +68,11 @@
       sceneModels?: MapSceneModel[];
       sceneGlobe?: MapSceneGlobe;
       underground?: boolean;
+      undergroundPicking?: boolean;
       undergroundView?: UndergroundView;
       undergroundAssetIds?: string[] | null;
+      undergroundDeviceOverview?: boolean;
+      undergroundFocusAssetId?: string;
       enableSensorTypeStyles?: boolean;
       sensorTypeStylesIgnoreOffline?: boolean;
       deviceProfileStyles?: DeviceProfileRules;
@@ -84,6 +93,8 @@
       sceneModels: () => [],
       underground: false,
       undergroundAssetIds: null,
+      undergroundDeviceOverview: false,
+      undergroundFocusAssetId: '',
       enableSensorTypeStyles: false,
       sensorTypeStylesIgnoreOffline: false,
       sensorDeviceTypeStyles: () => ({}),
@@ -94,12 +105,27 @@
     },
   );
 
+  const undergroundViewDeviceLocations = computed(() => {
+    if (!props.undergroundDeviceOverview || !props.underground || !props.undergroundView?.enabled) return [];
+
+    return [...props.sensorPoints, ...props.cameraPoints]
+      .filter(
+        (point) =>
+          point.positionSource === 'device' &&
+          Number.isFinite(point.longitude) &&
+          Number.isFinite(point.latitude) &&
+          Number.isFinite(point.height),
+      )
+      .map(({ longitude, latitude, height, sceneLayer }) => ({ longitude, latitude, height, sceneLayer }));
+  });
+
   const emit = defineEmits<{
     (e: 'sensor-click', payload: SensorMapPoint): void;
     (e: 'camera-click', payload: CameraMapPoint): void;
     (e: 'map-click', payload: MapPickedLocation): void;
     (e: 'pick-error', message: string): void;
     (e: 'pick-start'): void;
+    (e: 'pick-invalidated'): void;
     (e: 'resource-status', status: Record<string, SceneModelRuntime['status'] | 'hidden'>): void;
     (e: 'underground-empty', empty: boolean): void;
   }>();
@@ -120,6 +146,9 @@
   let undergroundScene: CesiumUndergroundView | undefined;
   const undergroundMessage = ref('');
   const resourceWarnings = ref<string[]>([]);
+  const undergroundPickStyle = new Cesium.Cesium3DTileStyle({
+    show: "\${partKind} !== 'cement' && \${partKind} !== 'formation'",
+  });
   let pickVersion = 0;
   let previewEntity: Cesium.Entity | undefined;
   let sensorDataSource: Cesium.CustomDataSource | undefined;
@@ -368,22 +397,43 @@
   function updateSceneView() {
     if (!viewer || viewer.isDestroyed()) return;
     const active = Boolean(props.underground && props.undergroundView?.enabled);
-    const wells = (props.undergroundView?.wells || []).filter((well) => matchesUndergroundAsset(well.scopeAssetId));
-    const bounds: Cesium.BoundingSphere[] = [];
+    const sceneWells = props.undergroundView?.wells || [];
+    const wells = sceneWells.filter((well) => matchesUndergroundAsset(well.scopeAssetId));
+    const undergroundBounds: Cesium.BoundingSphere[] = [];
+    const undergroundPositions: Cesium.Cartesian3[] = [];
+    const surfacePositions: Cesium.Cartesian3[] = [];
+    for (const point of undergroundViewDeviceLocations.value) {
+      const positions = point.sceneLayer === 'underground' ? undergroundPositions : surfacePositions;
+      positions.push(Cesium.Cartesian3.fromDegrees(point.longitude, point.latitude, point.height));
+    }
+    if (undergroundPositions.length) undergroundBounds.push(Cesium.BoundingSphere.fromPoints(undergroundPositions));
+    const surfacePointBounds = surfacePositions.length ? Cesium.BoundingSphere.fromPoints(surfacePositions) : undefined;
+    let oilfieldTileset: Cesium.Cesium3DTileset | undefined;
     for (const [tileset, id] of tilesetModelIds) {
       const model = modelRuntimes.get(id)?.model;
       if (!model) continue;
       const underground = model.layer === 'underground';
       tileset.show =
         model.visible !== false && (!underground || (active && matchesUndergroundAsset(model.scopeAssetId)));
-      if (underground && tileset.show && modelRuntimes.get(id)?.status === 'ready') bounds.push(tileset.boundingSphere);
+      if (underground) {
+        const brightness = props.undergroundView?.brightness ?? DEFAULT_UNDERGROUND_BRIGHTNESS;
+        if (tileset.lightColor?.x !== brightness)
+          tileset.lightColor = new Cesium.Cartesian3(brightness, brightness, brightness);
+        if (model.id === 'oilfield-demo-underground') {
+          const style = active && props.undergroundPicking ? undergroundPickStyle : undefined;
+          if (tileset.style !== style) tileset.style = style;
+          if (tileset.show && modelRuntimes.get(id)?.status === 'ready') oilfieldTileset = tileset;
+        }
+      }
+      if (underground && tileset.show && modelRuntimes.get(id)?.status === 'ready') {
+        undergroundBounds.push(tileset.boundingSphere);
+      }
     }
     const runtimes = [...modelRuntimes.values()];
-    const inScope = runtimes.filter(
-      ({ model }) =>
-        model.visible !== false && model.layer === 'underground' && matchesUndergroundAsset(model.scopeAssetId),
-    );
-    const configured = wells.length > 0 || inScope.length > 0;
+    const undergroundModels = runtimes.filter(({ model }) => model.visible !== false && model.layer === 'underground');
+    const inScope = undergroundModels.filter(({ model }) => matchesUndergroundAsset(model.scopeAssetId));
+    const hasUndergroundResources = wells.length > 0 || inScope.length > 0;
+    const configured = hasUndergroundResources || undergroundPositions.length > 0;
     emit('underground-empty', !configured);
     emit(
       'resource-status',
@@ -398,13 +448,41 @@
       )
       .map(({ model }) => model.name);
     undergroundMessage.value = '';
-    if (active && !configured)
-      undergroundMessage.value = props.undergroundAssetIds == null ? '当前大屏暂无地下内容' : '当前资产暂无地下内容';
-    else if (active && !wells.length && !bounds.length && inScope.some(({ status }) => status === 'loading')) {
+    if (active && !configured) {
+      if (props.undergroundAssetIds == null) {
+        undergroundMessage.value = '当前大屏暂无地下内容';
+      } else {
+        const hasUnboundResources =
+          sceneWells.some((well) => !well.scopeAssetId) || undergroundModels.some(({ model }) => !model.scopeAssetId);
+        undergroundMessage.value = hasUnboundResources
+          ? '当前资产暂无地下内容，可切换到「全部资产」查看未绑定资产的地下资源'
+          : '当前资产暂无地下内容';
+      }
+    } else if (
+      active &&
+      !wells.length &&
+      !undergroundBounds.length &&
+      inScope.some(({ status }) => status === 'loading')
+    ) {
       undergroundMessage.value = '正在加载地下模型…';
     }
-    const scope = JSON.stringify([props.undergroundAssetIds, wells, inScope.map(({ model }) => model)]);
-    undergroundScene?.update(active, props.undergroundView?.opacity ?? 0.25, wells, bounds, scope);
+    const scope = JSON.stringify([
+      props.undergroundAssetIds,
+      wells,
+      inScope.map(({ model, status }) => [model, status === 'ready']),
+      hasUndergroundResources
+        ? null
+        : [props.undergroundFocusAssetId, undergroundPositions.length > 0, Boolean(surfacePointBounds)],
+    ]);
+    undergroundScene?.updateOilfieldAxes(oilfieldTileset, Boolean(props.undergroundPicking));
+    undergroundScene?.update(
+      active,
+      props.undergroundView?.opacity ?? 0.25,
+      wells,
+      undergroundBounds,
+      scope,
+      surfacePointBounds,
+    );
     viewer.scene.requestRender();
   }
 
@@ -436,6 +514,7 @@
       instance.tileFailed.addEventListener(() => {
         if (!isCurrent() || runtime.status === 'failed') return;
         runtime.status = 'failed';
+        if (props.undergroundPicking) emit('pick-invalidated');
         updateSceneView();
         void refreshAnchoredPoints();
       });
@@ -457,6 +536,7 @@
     const version = ++modelLoadVersion;
     const initialView = viewVersion;
     clearPickPreview();
+    if (props.undergroundPicking) emit('pick-invalidated');
     const effectiveModels = getEffectiveSceneModels(models, props.globeOnly);
     const wanted = new Map(effectiveModels.map((model) => [model.id, model]));
     for (const [id, previous] of modelRuntimes) {
@@ -529,6 +609,16 @@
   }
 
   function pointIsVisible(point: AnchoredLocation) {
+    const underground = Boolean(props.underground && props.undergroundView?.enabled);
+    if (point.sceneLayer === 'underground') {
+      if (!underground) return false;
+    } else if (underground && !props.undergroundDeviceOverview) {
+      return false;
+    }
+    if (!props.undergroundDeviceOverview && point.sceneLayer === 'underground' && props.undergroundAssetIds != null) {
+      const model = point.modelAnchor && modelRuntimes.get(point.modelAnchor.modelId)?.model;
+      if (model && !matchesUndergroundAsset(model.scopeAssetId)) return false;
+    }
     return point.positionSource === 'device' || !point.modelAnchor || resolveModelAnchor(point, modelRuntimes).visible;
   }
 
@@ -992,7 +1082,7 @@
   }
 
   function isCurrentModelPick(location: MapPickedLocation) {
-    if (modelPickBusy || props.underground) return false;
+    if (modelPickBusy || (location.sceneLayer === 'underground') !== Boolean(props.underground)) return false;
     const anchor = location.modelAnchor;
     if (!anchor) return false;
     const runtime = modelRuntimes.get(anchor.modelId);
@@ -1000,6 +1090,8 @@
       !runtime ||
       runtime.status !== 'ready' ||
       runtime.model.visible === false ||
+      (runtime.model.layer === 'underground') !== Boolean(props.underground) ||
+      (props.underground && !matchesUndergroundAsset(runtime.model.scopeAssetId)) ||
       getModelRevision(runtime.model) !== anchor.modelRevision
     )
       return false;
@@ -1018,9 +1110,22 @@
   }
 
   let modelPickBusy = false;
+  function pickedWellDepth(picked: unknown, world: Cesium.Cartesian3) {
+    if (!(picked instanceof Cesium.Cesium3DTileFeature)) return undefined;
+    const longitude = picked.getProperty('wellLongitude');
+    const latitude = picked.getProperty('wellLatitude');
+    const height = picked.getProperty('wellHeight');
+    if (![longitude, latitude, height].every(Number.isFinite)) return undefined;
+    const wellhead = Cesium.Cartesian3.fromDegrees(longitude, latitude, height);
+    const up = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(wellhead, new Cesium.Cartesian3());
+    const distance = Cesium.Cartesian3.subtract(wellhead, world, new Cesium.Cartesian3());
+    return Math.max(0, Cesium.Cartesian3.dot(distance, up));
+  }
+
   async function pickModelSurface(position: Cesium.Cartesian2) {
     const activeViewer = viewer;
-    if (!activeViewer || modelPickBusy || props.underground) return;
+    const underground = Boolean(props.underground);
+    if (!activeViewer || modelPickBusy || (underground && !props.undergroundPicking)) return;
     emit('pick-start');
     clearPickPreview();
     const targetId = props.pickModelId;
@@ -1051,15 +1156,22 @@
         props.pickModelId !== targetId ||
         sceneVersion !== modelLoadVersion ||
         props.mode !== 'pickPoint' ||
-        props.underground
+        underground !== Boolean(props.underground) ||
+        (underground && !props.undergroundPicking)
       )
         return;
-      const picked = activeViewer.scene.pick(position);
+      const picked = underground ? activeViewer.scene.pick(position, 1, 1) : activeViewer.scene.pick(position);
       const target = sceneModelTilesets.find((item) => picked?.primitive === item);
       let location: MapPickedLocation;
       if (target) {
         const modelId = tilesetModelIds.get(target);
         const runtime = modelId ? modelRuntimes.get(modelId) : undefined;
+        if (underground && (!target.show || runtime?.model.layer !== 'underground'))
+          throw new Error('请点击当前可见的地下模型表面');
+        if (underground && picked instanceof Cesium.Cesium3DTileFeature) {
+          const part = picked.getProperty('partKind');
+          if (part === 'cement' || part === 'formation') throw new Error('请点击套管或井下设备表面');
+        }
         if (targetId && modelId !== targetId) throw new Error('请点击所选模型的不透明表面');
         if (!activeViewer.scene.pickPositionSupported) throw new Error('当前环境不支持模型表面拾取');
         if (runtime?.status !== 'ready' || !runtime.matrix || runtime.model.visible === false || !target.tilesLoaded)
@@ -1067,7 +1179,12 @@
         const world = activeViewer.scene.pickPosition(position);
         if (!Cesium.defined(world)) throw new Error('无法获取模型表面位置，请换一个视角重试');
         location = { ...worldToLocation(world), modelAnchor: createModelAnchor(runtime.model, runtime.matrix, world) };
+        if (underground) {
+          location.sceneLayer = 'underground';
+          location.wellDepth = pickedWellDepth(picked, world);
+        }
       } else {
+        if (underground) throw new Error('请点击地下模型表面，可拉近后重试');
         if (targetId) throw new Error('请点击所选模型的不透明表面，不能选择地形或其他模型');
         if (picked && picked.primitive !== activeViewer.scene.globe)
           throw new Error('该对象不支持安装点位，请选择模型表面或地形');
@@ -1258,17 +1375,35 @@
   );
 
   watch(
-    () => Boolean(props.underground && props.undergroundView?.enabled),
+    [() => Boolean(props.underground && props.undergroundView?.enabled), () => props.undergroundDeviceOverview],
     () => {
       ++viewVersion;
       clearPickPreview();
+      void refreshAnchoredPoints();
     },
     { flush: 'sync' },
   );
 
-  watch(() => JSON.stringify([props.underground, props.undergroundView, props.undergroundAssetIds]), updateSceneView, {
-    flush: 'sync',
-  });
+  watch(
+    () =>
+      JSON.stringify([
+        props.underground,
+        props.undergroundView,
+        props.undergroundAssetIds,
+        props.undergroundFocusAssetId,
+        props.undergroundPicking,
+        undergroundViewDeviceLocations.value,
+      ]),
+    updateSceneView,
+  );
+
+  watch(
+    () => JSON.stringify(props.undergroundAssetIds),
+    () => {
+      clearPickPreview();
+      void refreshAnchoredPoints();
+    },
+  );
 
   watch(
     [

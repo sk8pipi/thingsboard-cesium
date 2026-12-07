@@ -114,6 +114,7 @@ let currentPick = true;
 let authRead: (id: string) => Promise<any> = async (id) => ({ id: { id }, name: '设备' });
 const globals: Record<string, any> = {
   undergroundActive: ref(false),
+  resourceStatuses: ref({}),
   readDeviceProfile,
   defaultProfileRule,
   hydrateProfilePoint,
@@ -194,6 +195,7 @@ const { api: editor } = compileFunctions(
     'startPickingPoint',
     'togglePickingPoint',
     'cancelPickingPoint',
+    'invalidateUndergroundPick',
     'onMapPicked',
     'retryPickingPoint',
     'cancelPointTypeSelection',
@@ -218,7 +220,7 @@ const { api: editor } = compileFunctions(
 );
 
 globals.undergroundActive.value = true;
-assert.equal(editor.startPickingPoint(), false, '地下预览不可选点');
+assert.equal(editor.startPickingPoint(), false, '地下模型未就绪不可选点');
 globals.undergroundActive.value = false;
 await editor.startRelocatingPoint(original);
 assert.equal(globals.editorMode.value, 'pickingPoint');
@@ -320,6 +322,25 @@ for (const type of ['sensor', 'camera']) {
   assert.equal(point.longitude, ground.longitude, '新增以地图选点为准，不用设备旧坐标');
   assert.equal(point.deviceLocationSynced, false);
 }
+
+// 地下候选必须来自模型，草稿保留展示层与负高度，不保存预览用的垂深。
+globals.undergroundActive.value = true;
+globals.effectiveAnchorModels.value = [{ ...model, layer: 'underground' }];
+globals.resourceStatuses.value = { building: 'ready' };
+assert.equal(editor.startPickingPoint(), true);
+editor.onMapPicked(ground);
+assert.equal(globals.pendingPointLocation.value, null);
+const below = { ...picked, height: -2100, sceneLayer: 'underground', wellDepth: 2099 };
+editor.onMapPicked(below);
+assert.equal(globals.editorMode.value, 'configuringSensorPoint');
+const draftBelow = editor.createPointBase('sensor', 'underground-test', '井下传感器');
+assert.equal(draftBelow.sceneLayer, 'underground');
+assert.equal(draftBelow.height, -2100);
+assert.equal('wellDepth' in draftBelow, false);
+editor.invalidateUndergroundPick();
+assert.equal(globals.pendingPointLocation.value, null);
+assert.equal(globals.editorMode.value, 'editing');
+globals.undergroundActive.value = false;
 
 // 保存阶段：执行真实 saveEdit/adoptSavedState，模板及设备 API 使用内存故障注入。
 const initial = createDefaultMapTemplateState();
@@ -444,7 +465,7 @@ savedScreen.scene = { globeOnly: false, terrains: [], models: [model] };
 savedScreen.mapPoints = [{ ...original, modelAnchor: anchor, positionSource: 'device' }];
 const modifiedScreen = clone(savedScreen);
 modifiedScreen.scene.models[0].scale = 2;
-modifiedScreen.scene.underground = { enabled: true, opacity: 0.3, wells: [] };
+modifiedScreen.scene.underground = { enabled: true, opacity: 0.3, brightness: 1.8, wells: [] };
 const { api: pageSaver } = compileFunctions(['saveEdit', 'adoptSavedState'], {
   ...saveGlobals,
   getEditorState: () => clone(modifiedScreen),
@@ -460,6 +481,62 @@ modifiedScreen.scene.models = clone(savedScreen.scene.models);
 await pageSaver.saveEdit();
 assert.deepEqual(events, ['template']);
 assert.deepEqual(persisted.mapPoints, savedScreen.mapPoints);
+
+const belowDraft = {
+  ...original,
+  height: -2100,
+  sceneLayer: 'underground' as const,
+  modelAnchor: anchor,
+  positionSource: 'template' as const,
+  locationPending: true,
+  locationRevision: 1,
+};
+const { api: undergroundSaver } = compileFunctions(['saveEdit', 'adoptSavedState'], {
+  ...saveGlobals,
+  templateRuntimeDevices: ref({
+    d1: {
+      deviceLocation: {
+        ...ground,
+        revision: 1,
+        updatedTime: 1,
+        source: 'confirmed',
+      },
+    },
+  }),
+  getEditorState: () => ({ ...clone(savedScreen), mapPoints: [belowDraft] }),
+  getWritableDashboard: async () => ({ id: { id: 'dashboard-1' }, configuration: { map: savedScreen } }),
+  getChangedDeviceLocationPoints: (points: MapPoint[]) => unifiedDeviceLocationWriteCandidates(points, []),
+  syncDeviceMapPointLocations: async (points: MapPoint[]) => {
+    events.push('device');
+    assert.equal(points[0].height, -2100);
+    assert.equal(points[0].sceneLayer, 'underground');
+    return {
+      succeeded: ['d1'],
+      failed: [],
+      projectionPending: [],
+      locations: {
+        d1: {
+          longitude: original.longitude,
+          latitude: original.latitude,
+          height: -2100,
+          heightMode: 'absolute',
+          revision: 2,
+          updatedTime: 2,
+          source: 'confirmed',
+        },
+      },
+    };
+  },
+});
+saveGlobals.editorMode.value = 'editing';
+saveGlobals.undergroundActive.value = true;
+events.length = 0;
+await undergroundSaver.saveEdit();
+assert.deepEqual(events, ['template', 'device', 'template']);
+assert.equal(persisted.mapPoints[0].height, -2100);
+assert.equal(persisted.mapPoints[0].sceneLayer, 'underground');
+assert.equal(persisted.mapPoints[0].locationPending, false);
+saveGlobals.undergroundActive.value = false;
 
 // 部件配置不能越过顶部保存门禁。
 let bypassWrites = 0;

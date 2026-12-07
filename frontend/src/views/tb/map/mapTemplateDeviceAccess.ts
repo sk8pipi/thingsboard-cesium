@@ -1,4 +1,5 @@
 import { getDeviceInfoById, type DeviceInfo } from '/@/api/tb/device';
+import { NULL_UUID } from '/#/constant';
 import { normalizeMapTemplateState, type MapTemplateState } from './mapTemplateConfig';
 
 export type MapTemplateDeviceRef = {
@@ -92,5 +93,5 @@ export function formatTemplateDeviceNames(items: Array<MapTemplateDeviceRef | Ma
 }
 
 export function isUnassignedCustomerId(customerId?: string) {
-  return !customerId || customerId === '00000000-0000-0000-0000-000000000000';
+  return !customerId || customerId === NULL_UUID || customerId === '00000000-0000-0000-0000-000000000000';
 }

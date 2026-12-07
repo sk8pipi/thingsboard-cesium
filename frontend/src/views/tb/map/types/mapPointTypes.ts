@@ -21,6 +21,8 @@ export interface MapPointLocation {
 }
 
 export interface BaseMapPoint extends MapPointLocation, Partial<DeviceProfileMetadata> {
+  /** 地下展示只作用于当前大屏。省略时按地表显示。 */
+  sceneLayer?: 'underground';
   pointStyleOverride?: SensorPointStyleOverride;
   sensorStyleOverride?: SensorPointStyleOverride;
   /** template 仅用于显式编辑草稿；正式显示统一采用设备世界坐标。 */
@@ -59,7 +61,12 @@ export interface MapModelAnchor {
   occlusion: 'physical' | 'alwaysVisible';
 }
 
-export type MapPickedLocation = Required<MapPointLocation> & { modelAnchor?: MapModelAnchor };
+export type MapPickedLocation = Required<MapPointLocation> & {
+  modelAnchor?: MapModelAnchor;
+  sceneLayer?: BaseMapPoint['sceneLayer'];
+  /** 选点预览用的井口相对垂深。 */
+  wellDepth?: number;
+};
 
 export interface SensorDatasourceKey {
   name: string;

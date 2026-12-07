@@ -108,11 +108,16 @@ assert.equal(oilfield.scene.globe?.preset, 'osm-ellipsoid');
 assert.equal(oilfield.scene.globe?.initialView?.longitude, -113.0015);
 assert.equal(oilfield.scene.models.length, 2);
 assert.equal(oilfield.scene.underground?.enabled, true);
+assert.equal(oilfield.scene.underground?.brightness, 1.6);
 assert.equal(oilfield.scene.underground?.wells.length, 0);
 assert.equal(importPageDraft(example, ['resources'], old).scene.globe, undefined);
 assert.deepEqual(normalizeMapTemplateState({ ...old, scene: oilfield.scene }).scene.globe, oilfield.scene.globe);
 const invalidGlobe = parseDocument({ globe: { preset: 'unknown-tile-source' }, underground: view });
 assert.throws(() => importPageDraft(invalidGlobe, ['globe'], old), /预设无效/);
+assert.throws(
+  () => importPageDraft(parseDocument({ underground: { ...view, brightness: 4 } }), ['underground'], old),
+  /亮度数值无效/,
+);
 assert.throws(() =>
   importPageDraft(
     parseDocument({ underground: { ...view, wells: [{ ...view.wells[0], depth: 0 }] } }),

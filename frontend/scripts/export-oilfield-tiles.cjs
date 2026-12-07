@@ -47,6 +47,22 @@ const casingStages = [
   ['技术套管', 0.2445, '#42a5f5'],
   ['油层套管', 0.1778, '#ef5350'],
 ];
+// 外壳按演示尺度放大。相同测深的仪表在井轨迹两侧错开，方便分别选点。
+const undergroundEquipment = {
+  'INJ-01': [
+    ['封隔器', 2600, 0, 62, 20, '#ab82ff'],
+    ['配水器', 2800, 0, 48, 17, '#69d9ff'],
+    ['井下压力计', 3000, -26, 37, 16, '#34ddb2'],
+    ['井下温度计', 3000, 26, 37, 16, '#ff9864'],
+  ],
+  'PROD-01': [
+    ['电潜泵', 1500, 0, 76, 20, '#66b5ff'],
+    ['动液面监测', 1200, 19, 38, 16, '#34ddb2'],
+    ['井下压力计', 2700, -34, 37, 16, '#34ddb2'],
+    ['井下温度计', 2700, 0, 37, 16, '#ff9864'],
+    ['含水率监测', 2700, 34, 37, 16, '#bd9aff'],
+  ],
+};
 const vertexFormat = C.VertexFormat.POSITION_AND_NORMAL;
 const wellFrame = (well) => C.Transforms.eastNorthUpToFixedFrame(V.fromDegrees(well.lon, well.lat, 0));
 const rootFrame = wellFrame(wells[0]);
@@ -216,7 +232,7 @@ function surfaceParts(well, add) {
   for (facility of well.facilities) facilities[facility]();
 }
 
-function undergroundParts(well, add) {
+function undergroundParts(well, add, axes) {
   const frame = wellFrame(well);
   const local = new V();
   const stations = well.survey.map(([md, inc, azi], index) => {
@@ -236,6 +252,8 @@ function undergroundParts(well, add) {
     }
     return { md, world: C.Matrix4.multiplyByPoint(frame, local, new V()) };
   });
+  axes.push({ well: well.id, positions: V.packArray(stations.map((station) => station.world)) });
+  const metadata = { wellLongitude: well.lon, wellLatitude: well.lat, wellHeight: 0 };
   casingStages.forEach(([name, diameter, color], index) => {
     const end = well.ends[index],
       next = stations.findIndex((station) => station.md >= end);
@@ -244,21 +262,61 @@ function undergroundParts(well, add) {
     const positions = stations.slice(0, next).map((station) => station.world);
     positions.push(V.lerp(before.world, after.world, (end - before.md) / (after.md - before.md), new V()));
     const scaledRadius = (diameter / 2) * 4;
-    for (const [part, radius, hex, alpha] of [
-      [name, scaledRadius, color, 0.92],
-      [name + '水泥环', scaledRadius * 1.25, '#90a4ae', 0.28],
+    for (const [part, partKind, radius, hex, alpha] of [
+      [name, 'casing', scaledRadius, color, 1],
+      [name + '水泥环', 'cement', scaledRadius * 1.25, '#90a4ae', 0.28],
     ]) {
       const shapePositions = Array.from(
         { length: 18 },
         (_, i) => new C.Cartesian2(radius * Math.cos((i * Math.PI) / 9), radius * Math.sin((i * Math.PI) / 9)),
       );
       // 使用与原 Cesium Entity 相同的扫掠算法、折点、截面分段和截断测深。
+      // Cesium 会在扫掠过程中将输入点投影到椭球表面，必须复制坐标以保留测深。
       const geom = C.PolylineVolumeGeometry.createGeometry(
-        new C.PolylineVolumeGeometry({ polylinePositions: positions, shapePositions, vertexFormat }),
+        new C.PolylineVolumeGeometry({
+          polylinePositions: positions.map((position) => V.clone(position)),
+          shapePositions,
+          vertexFormat,
+        }),
       );
-      add(well.id + ' ' + part, hex, alpha, geom, worldToRoot);
+      add(well.id + ' ' + part, hex, alpha, geom, worldToRoot, {
+        partKind,
+        ...metadata,
+      });
     }
   });
+
+  const up = C.Matrix4.multiplyByPointAsVector(frame, V.UNIT_Z, new V());
+  for (const [name, md, side, length, radius, color] of undergroundEquipment[well.id]) {
+    const index = stations.findIndex((station) => station.md >= md);
+    const before = stations[index - 1];
+    const after = stations[index];
+    const center = V.lerp(before.world, after.world, (md - before.md) / (after.md - before.md), new V());
+    const along = V.normalize(V.subtract(after.world, before.world, new V()), new V());
+    const lateral = V.normalize(V.cross(up, along, new V()), new V());
+    const across = V.cross(along, lateral, new V());
+    V.add(center, V.multiplyByScalar(lateral, side, new V()), center);
+    const rotation = C.Matrix3.fromColumnMajorArray([
+      ...V.pack(lateral, []),
+      ...V.pack(across, []),
+      ...V.pack(along, []),
+    ]);
+    const placement = compose(worldToRoot, C.Matrix4.fromRotationTranslation(rotation, center));
+    add(well.id + ' ' + name, color, 1, cylinder(length, radius, radius), placement, {
+      partKind: 'device',
+      ...metadata,
+    });
+  }
+
+  if (well.id === 'PROD-01') {
+    const bottom = stations[stations.length - 1].world;
+    const rotation = C.Matrix4.getMatrix3(frame, new C.Matrix3());
+    const placement = compose(worldToRoot, C.Matrix4.fromRotationTranslation(rotation, bottom));
+    const block = C.BoxGeometry.createGeometry(
+      C.BoxGeometry.fromDimensions({ dimensions: new V(950, 950, 60), vertexFormat }),
+    );
+    add(well.id + ' 储层示意', '#ff5722', 0.55, block, placement, { partKind: 'formation', ...metadata });
+  }
 }
 
 function extent(values) {
@@ -275,27 +333,34 @@ function extent(values) {
 
 function generate(layer, build) {
   const groups = new Map();
+  const features = new Map();
+  const axes = [];
   for (const well of wells)
-    build(well, (name, color, alpha, geometry, transform) => {
-      if (!groups.has(name)) groups.set(name, new Map());
-      const materialParts = groups.get(name);
-      if (!materialParts.has(color))
-        materialParts.set(color, { color, alpha, positions: [], normals: [], indices: [] });
-      const part = materialParts.get(color),
-        offset = part.positions.length / 3;
-      const positions = geometry.attributes.position.values,
-        normals = geometry.attributes.normal.values;
-      const point = new V(),
-        normal = new V();
-      for (let i = 0; i < positions.length; i += 3) {
-        C.Matrix4.multiplyByPoint(transform, V.fromArray(positions, i, point), point);
-        C.Matrix4.multiplyByPointAsVector(transform, V.fromArray(normals, i, normal), normal);
-        // 瓦片节点是东、北、天轴，glTF 是 Y-up。Cesium 会在应用 root.transform 前作逆向变换。
-        part.positions.push(point.x, point.z, -point.y);
-        part.normals.push(normal.x, normal.z, -normal.y);
-      }
-      for (const index of geometry.indices) part.indices.push(offset + index);
-    });
+    build(
+      well,
+      (name, color, alpha, geometry, transform, feature) => {
+        if (!groups.has(name)) groups.set(name, new Map());
+        if (feature && !features.has(name)) features.set(name, { id: features.size, ...feature });
+        const materialParts = groups.get(name);
+        if (!materialParts.has(color))
+          materialParts.set(color, { color, alpha, positions: [], normals: [], indices: [] });
+        const part = materialParts.get(color),
+          offset = part.positions.length / 3;
+        const positions = geometry.attributes.position.values,
+          normals = geometry.attributes.normal.values;
+        const point = new V(),
+          normal = new V();
+        for (let i = 0; i < positions.length; i += 3) {
+          C.Matrix4.multiplyByPoint(transform, V.fromArray(positions, i, point), point);
+          C.Matrix4.multiplyByPointAsVector(transform, V.fromArray(normals, i, normal), normal);
+          // 瓦片节点是东、北、天轴，glTF 是 Y-up。Cesium 会在应用 root.transform 前作逆向变换。
+          part.positions.push(point.x, point.z, -point.y);
+          part.normals.push(normal.x, normal.z, -normal.y);
+        }
+        for (const index of geometry.indices) part.indices.push(offset + index);
+      },
+      axes,
+    );
   const gltf = {
     asset: { version: '2.0', generator: 'Oilfield demo exporter' },
     scene: 0,
@@ -312,12 +377,22 @@ function generate(layer, build) {
     allMax = [-Infinity, -Infinity, -Infinity],
     materials = new Map();
   let bytes = 0;
-  function accessor(array, componentType, type, target, bounds) {
+  function writeBufferView(array, target) {
     const data = Buffer.from(array.buffer, array.byteOffset, array.byteLength);
-    const bufferView = gltf.bufferViews.push({ buffer: 0, byteOffset: bytes, byteLength: data.length, target }) - 1;
+    const alignment = Math.max(4, array.BYTES_PER_ELEMENT);
+    const before = (alignment - (bytes % alignment)) % alignment;
+    if (before) {
+      buffers.push(Buffer.alloc(before));
+      bytes += before;
+    }
+    const view = gltf.bufferViews.push({ buffer: 0, byteOffset: bytes, byteLength: data.length, target }) - 1;
     const padding = (4 - (data.length % 4)) % 4;
     buffers.push(data, Buffer.alloc(padding));
     bytes += data.length + padding;
+    return view;
+  }
+  function accessor(array, componentType, type, target, bounds) {
+    const bufferView = writeBufferView(array, target);
     return (
       gltf.accessors.push({
         bufferView,
@@ -328,8 +403,8 @@ function generate(layer, build) {
       }) - 1
     );
   }
-  function material(hex, alpha) {
-    const key = hex + '/' + alpha;
+  function material(hex, alpha, emphasized) {
+    const key = hex + '/' + alpha + (emphasized ? '/emphasis' : '');
     if (!materials.has(key)) {
       const rgb = C.Color.fromCssColorString(hex);
       const linear = [rgb.red, rgb.green, rgb.blue].map((v) =>
@@ -341,6 +416,7 @@ function generate(layer, build) {
           name: key,
           alphaMode: alpha < 1 ? 'BLEND' : 'OPAQUE',
           pbrMetallicRoughness: { baseColorFactor: [...linear, alpha], metallicFactor: 0, roughnessFactor: 0.7 },
+          ...(emphasized ? { emissiveFactor: linear.map((value) => value * 0.55) } : {}),
         }) - 1,
       );
     }
@@ -349,6 +425,7 @@ function generate(layer, build) {
   let triangles = 0;
   for (const [name, parts] of groups) {
     const primitives = [];
+    const feature = features.get(name);
     for (const part of parts.values()) {
       const points = Float32Array.from(part.positions),
         bounds = extent(points),
@@ -363,18 +440,50 @@ function generate(layer, build) {
         allMin[i] = Math.min(allMin[i], bounds.min[i]);
         allMax[i] = Math.max(allMax[i], bounds.max[i]);
       }
-      primitives.push({
+      const primitive = {
         attributes: {
           POSITION: accessor(points, 5126, 'VEC3', 34962, bounds),
           NORMAL: accessor(normals, 5126, 'VEC3', 34962),
         },
         indices: accessor(indices, indices.BYTES_PER_ELEMENT === 2 ? 5123 : 5125, 'SCALAR', 34963),
-        material: material(part.color, part.alpha),
-      });
+        material: material(part.color, part.alpha, feature?.partKind === 'device' || feature?.partKind === 'formation'),
+      };
+      if (feature) {
+        // 同一三角形的三个顶点引用同一部件；FLOAT 标量符合 glTF 顶点属性的四字节对齐要求。
+        const ids = new Float32Array(points.length / 3).fill(feature.id);
+        primitive.attributes._FEATURE_ID_0 = accessor(ids, 5126, 'SCALAR', 34962);
+        primitive.extensions = {
+          EXT_mesh_features: { featureIds: [{ featureCount: 1, attribute: 0, propertyTable: 0 }] },
+        };
+      }
+      primitives.push(primitive);
       triangles += indices.length / 3;
     }
     const mesh = gltf.meshes.push({ name, primitives }) - 1;
     gltf.scenes[0].nodes.push(gltf.nodes.push({ name, mesh }) - 1);
+  }
+  if (features.size) {
+    const rows = [...features.values()];
+    const kinds = rows.map((row) => Buffer.from(row.partKind, 'utf8'));
+    const offsets = new Uint32Array(rows.length + 1);
+    kinds.forEach((value, i) => {
+      offsets[i + 1] = offsets[i] + value.length;
+    });
+    const schemaProperties = { partKind: { type: 'STRING', required: true } };
+    const properties = {
+      partKind: { values: writeBufferView(Buffer.concat(kinds)), stringOffsets: writeBufferView(offsets) },
+    };
+    for (const field of ['wellLongitude', 'wellLatitude', 'wellHeight']) {
+      schemaProperties[field] = { type: 'SCALAR', componentType: 'FLOAT64', required: true };
+      properties[field] = { values: writeBufferView(Float64Array.from(rows, (row) => row[field])) };
+    }
+    gltf.extensionsUsed = ['EXT_mesh_features', 'EXT_structural_metadata'];
+    gltf.extensions = {
+      EXT_structural_metadata: {
+        schema: { id: 'oilfield', classes: { borePart: { properties: schemaProperties } } },
+        propertyTables: [{ class: 'borePart', count: rows.length, properties }],
+      },
+    };
   }
   gltf.buffers.push({ byteLength: bytes });
   const json = Buffer.from(JSON.stringify(gltf), 'utf8'),
@@ -406,6 +515,7 @@ function generate(layer, build) {
       content: { uri: layer + '.glb' },
     },
   };
+  if (axes.length) tileset.extras = { oilfieldBoreAxes: axes };
   const dir = path.join(__dirname, '../public/oilfield-demo', layer);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, layer + '.glb'), glb);

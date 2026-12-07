@@ -123,6 +123,7 @@ function underground(value: unknown): UndergroundView {
   return {
     enabled: flag(item.enabled, '地下视图开关'),
     opacity: numeric(item.opacity, '地表不透明度', 0, 1),
+    ...(item.brightness == null ? {} : { brightness: numeric(item.brightness, '地下模型亮度', 0.5, 3) }),
     wells: unique(
       list(item.wells, '井筒').map((value) => {
         const well = object(value, '井筒');

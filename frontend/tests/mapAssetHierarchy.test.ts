@@ -5,6 +5,7 @@ import {
   findMapAssetPath,
   flattenMapAssetTree,
   loadMapAssetHierarchy,
+  scopeMapAssetHierarchy,
   searchMapAssetTree,
 } from '../src/views/tb/map/services/mapAssetHierarchyService';
 import {
@@ -152,7 +153,7 @@ accessibleGraph.set(
   graph.get('building')!.filter((r) => r.to?.id !== 'inaccessible'),
 );
 const sharedCache = createAssetRelationCache(async (id) => accessibleGraph.get(id) || []);
-await loadMapAssetHierarchy(assets, sharedCache.fetch);
+const catalog = await loadMapAssetHierarchy(assets, sharedCache.fetch);
 assert.deepEqual([...(await resolveAssetDeviceIds('building', sharedCache.fetch)).deviceIds].sort(), [
   'camera',
   'direct',
@@ -160,4 +161,44 @@ assert.deepEqual([...(await resolveAssetDeviceIds('building', sharedCache.fetch)
 ]);
 assert.deepEqual([...(await resolveAssetDeviceIds('f1', sharedCache.fetch)).deviceIds], ['sensor']);
 assert.deepEqual([...(await resolveAssetDeviceIds('f2', sharedCache.fetch)).deviceIds], ['camera']);
+
+const firstDashboard = scopeMapAssetHierarchy(catalog, { deviceIds: new Set(['sensor']), assetIds: new Set() });
+assert.deepEqual(
+  findMapAssetPath(firstDashboard.roots, 'room').map((node) => node.id),
+  ['building', 'f1', 'room'],
+);
+assert.deepEqual([...firstDashboard.assetIds].sort(), ['building', 'f1', 'room']);
+
+const secondDashboard = scopeMapAssetHierarchy(catalog, {
+  deviceIds: new Set(['camera']),
+  assetIds: new Set(['library', 'inaccessible']),
+});
+assert.deepEqual([...secondDashboard.assetIds].sort(), ['building', 'f2', 'library']);
+assert.deepEqual(findMapAssetPath(secondDashboard.roots, 'f1'), []);
+assert.deepEqual(
+  findMapAssetPath(secondDashboard.roots, 'f2').map((node) => node.id),
+  ['building', 'f2'],
+);
+assert.deepEqual(scopeMapAssetHierarchy(catalog, { deviceIds: new Set(), assetIds: new Set() }).roots, []);
+
+const sharedCatalog = await loadMapAssetHierarchy(assets, async (id) => sharedGraph.get(id) || []);
+const scopedShared = scopeMapAssetHierarchy(sharedCatalog, { deviceIds: new Set(['sensor']), assetIds: new Set() });
+assert.equal(
+  flattenMapAssetTree(scopedShared.roots, new Set(), true).filter(({ node }) => node.id === 'room').length,
+  2,
+);
+
+const cycleCatalog = await loadMapAssetHierarchy(assets.slice(0, 3), async (id) => {
+  if (id === 'building') return [edge('f1'), edge('unrelated', 'DEVICE')];
+  if (id === 'f1') return [edge('f2'), { ...edge('ignored', 'DEVICE'), type: 'Manages' }];
+  return [edge('building')];
+});
+assert.deepEqual(
+  [...scopeMapAssetHierarchy(cycleCatalog, { deviceIds: new Set(['unrelated']), assetIds: new Set() }).assetIds].sort(),
+  ['building', 'f1', 'f2'],
+);
+assert.equal(
+  scopeMapAssetHierarchy(cycleCatalog, { deviceIds: new Set(['ignored']), assetIds: new Set() }).assetIds.size,
+  0,
+);
 console.log('map asset hierarchy tests passed');

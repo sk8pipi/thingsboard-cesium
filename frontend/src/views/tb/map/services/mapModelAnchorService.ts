@@ -13,6 +13,7 @@ export interface SceneModelRuntime {
 export type AnchoredLocation = MapPointLocation & {
   modelAnchor?: MapModelAnchor;
   positionSource?: 'template' | 'device';
+  sceneLayer?: MapPoint['sceneLayer'];
 };
 
 export function getEffectiveSceneModels(models: MapSceneModel[], globeOnly: boolean): MapSceneModel[] {
@@ -153,9 +154,11 @@ export function resolveModelAnchor(point: AnchoredLocation, models: ReadonlyMap<
 
 export function attachPoint<T extends MapPoint>(point: T, picked: MapPickedLocation): T {
   if (!isValidModelAnchor(picked.modelAnchor)) throw new Error('请选择有效的模型表面位置');
+  const { wellDepth: _previewDepth, ...location } = picked;
+  const { sceneLayer: _oldSceneLayer, ...base } = point;
   return {
-    ...point,
-    ...picked,
+    ...base,
+    ...location,
     // Vue ref/reactive 会将候选及其嵌套坐标包装成 Proxy，不能直接 structuredClone。
     // 锚点只有两层坐标记录，分别复制为普通对象，避免草稿与候选共享可变坐标。
     modelAnchor: {
@@ -170,7 +173,7 @@ export function attachPoint<T extends MapPoint>(point: T, picked: MapPickedLocat
 }
 
 export function detachPoint<T extends MapPoint>(point: T, location: Required<MapPointLocation>): T {
-  const { modelAnchor: _anchor, ...rest } = point;
+  const { modelAnchor: _anchor, sceneLayer: _sceneLayer, ...rest } = point;
   return {
     ...rest,
     longitude: location.longitude,

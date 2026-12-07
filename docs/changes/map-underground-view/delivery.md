@@ -20,3 +20,7 @@
 
 建议单独提交本功能的前端、测试和设计记录。建议提交说明为 `feat(map): add configurable underground dashboard views`。旧审计文件另行处理。AI 未执行暂存、提交、推送、PR 或部署。
 续作已交付原 Demo 底图预设、椭球地形、两井地表设备和斜井结构。导入文件和同源静态瓦片位于 frontend/public/oilfield-demo。实现 Agent 负责瓦片转换与几何产物，主 Agent 负责配置、视角、验收与文档。建议续作提交说明为 feat(map): add importable oilfield scene demo。
+
+本轮续作提供地下亮度、独立透明度、套管拾取与负高保存，保持原镜头操作。建议单独提交 feat(map): enable underground device placement。
+
+2026-12-07 修复油田地下网格扫掠复用输入坐标造成的深度失真。地下瓦片补齐储层示意和九个设备外壳，地下浏览显示两口井的轨迹。现有模型 ID、资源路径和地理定位框架继续使用。建议提交说明为 `fix(map): restore oilfield underground geometry`。

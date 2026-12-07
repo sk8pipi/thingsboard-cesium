@@ -28,10 +28,11 @@ export function mergeDeviceMapPoint(dynamicPoint: MapPoint, templatePoint: MapPo
 
 /** 遥测可以有与定位同名的 key，但不得覆盖模板身份、锚点或坐标。 */
 export function mergePointRuntimeFields(point: MapPoint, runtime: Record<string, unknown>): MapPoint {
+  const { sceneLayer: _runtimeLayer, ...fields } = runtime;
   return applyDeviceLocation(
     {
       ...point,
-      ...runtime,
+      ...fields,
       ...readDeviceProfile(runtime, point),
       pointStyleOverride: point.pointStyleOverride,
       sensorStyleOverride: point.sensorStyleOverride,

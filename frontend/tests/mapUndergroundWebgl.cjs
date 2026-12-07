@@ -126,6 +126,7 @@ async function checkMap(Component, Vue, C) {
     check(
       empty &&
         document.body.textContent.includes('当前资产暂无地下内容') &&
+        !document.body.textContent.includes('「全部资产」') &&
         !document.body.textContent.includes('missing'),
       '空资产提示和失败隔离',
     );
@@ -163,6 +164,12 @@ async function checkMap(Component, Vue, C) {
       findTileset('surface') === surface && C.Cartesian3.distance(originalDevice, devicePosition()) === 0,
       '保留地上模型实例与正式设备位置',
     );
+    state.undergroundDeviceOverview = true;
+    state.undergroundAssetIds = null;
+    state.undergroundFocusAssetId = 'B';
+    state.underground = true;
+    await Vue.nextTick();
+    check(below.show && wells.entities.values.length === 3, '用户资产选择保留其他归属的模型和示意井');
     check(!failures.length, 'Cesium 渲染异常 ' + failures.join(', '));
   } finally {
     app.unmount();
@@ -295,6 +302,22 @@ async function checkOilfield(Component, Vue, C, importScene) {
     const viewer = component.value.getViewer();
     const failures = [];
     viewer.scene.renderError.addEventListener((unused, error) => failures.push(String(error)));
+    function click(pixel) {
+      const canvas = viewer.scene.canvas;
+      const rect = canvas.getBoundingClientRect();
+      for (const type of ['pointerdown', 'pointerup']) {
+        canvas.dispatchEvent(
+          new PointerEvent(type, {
+            pointerId: 1,
+            pointerType: 'mouse',
+            clientX: rect.left + pixel.x,
+            clientY: rect.top + pixel.y,
+            bubbles: true,
+            button: 0,
+          }),
+        );
+      }
+    }
     const apply = (scene) =>
       Object.assign(state, {
         sceneGlobe: scene.globe,
@@ -349,30 +372,207 @@ async function checkOilfield(Component, Vue, C, importScene) {
     await Vue.nextTick();
     check(underground.show && viewer.scene.globe.translucency.enabled, '地下模型和局部透明生效');
     await until(() => underground.tilesLoaded && underground.totalMemoryUsageInBytes > 0, '真实地下 GLB 未加载');
+    const boreAxes = viewer.dataSources.getByName('oilfield-bore-axes')[0];
+    check(boreAxes?.show && boreAxes.entities.values.length === 2, '地下浏览呈现两口井的井轨迹');
+    state.undergroundAssetIds = ['selected-asset'];
+    await Vue.nextTick();
+    check(!underground.show && !boreAxes.show && !viewer.scene.globe.translucency.enabled, '选择资产后隐藏未绑定资源');
+    check(document.body.textContent.includes('切换到「全部资产」'), '筛选为空时提示从全部资产查看未绑定资源');
+    state.undergroundAssetIds = null;
+    await Vue.nextTick();
+    check(underground.show && boreAxes.show && viewer.scene.globe.translucency.enabled, '全部资产恢复未绑定资源');
+    check(!document.body.textContent.includes('切换到「全部资产」'), '恢复地下内容后移除空状态提示');
+    check(
+      boreAxes.entities.values.every((entity) => entity.polyline.width.getValue() >= 5),
+      '总览轨迹可辨',
+    );
+    const focused = C.Cartesian3.clone(viewer.camera.positionWC);
+    const surfaceLight = surface.lightColor;
+    for (const opacity of [0.05, 0.18, 0.1]) {
+      state.undergroundView = { ...state.undergroundView, opacity, brightness: 1.9 };
+      await Vue.nextTick();
+      check(viewer.scene.globe.translucency.frontFaceAlpha === opacity, '地下透明度');
+      check(underground.lightColor?.x === 1.9 && surface.lightColor === surfaceLight, '只调整地下模型亮度');
+      check(C.Cartesian3.equals(focused, viewer.camera.positionWC), '调整亮度不抢镜头');
+    }
+    const axes = underground.extras.oilfieldBoreAxes;
+    const injection = C.Cartesian3.unpackArray(axes.find(({ well }) => well === 'INJ-01').positions);
+    const production = C.Cartesian3.unpackArray(axes.find(({ well }) => well === 'PROD-01').positions);
+    const target = C.Cartesian3.lerp(injection[5], injection[6], 0.75, new C.Cartesian3());
+    const content = underground.root.content;
+    check(content.featuresLength === 26, '地下模型包含十六个套管和水泥环、九个设备及一个储层');
+    const features = Array.from({ length: content.featuresLength }, (_, i) => content.getFeature(i));
+    const cement = features.filter((feature) => feature.getProperty('partKind') === 'cement');
+    const formation = features.find((feature) => feature.getProperty('partKind') === 'formation');
+    const devices = features.filter((feature) => feature.getProperty('partKind') === 'device');
+    check(cement.length === 8 && cement.every((feature) => feature.show), '浏览显示半透明水泥环');
+    check(
+      formation?.show && devices.length === 9 && devices.every((feature) => feature.show),
+      '储层和九个井下设备可见',
+    );
+    state.undergroundPicking = true;
+    state.mode = 'pickPoint';
+    await Vue.nextTick();
+    await until(() => cement.every((feature) => !feature.show), '选点暂隐水泥环');
+    check(!formation.show && !boreAxes.show && devices.every((feature) => feature.show), '选点避开示意层并保留设备');
+    viewer.camera.lookAt(target, new C.HeadingPitchRange(-0.6, -0.4, 20));
+    viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
+    await until(() => underground.tilesLoaded, '近景地下瓦片加载');
+    const targetPixel = C.SceneTransforms.worldToWindowCoordinates(viewer.scene, target);
+    try {
+      await until(() => viewer.scene.pick(targetPixel, 1, 1)?.getProperty?.('partKind') === 'casing', '完整套管可命中');
+    } catch (error) {
+      const targetHit = viewer.scene.pick(targetPixel, 1, 1);
+      throw Error(
+        error.message +
+          ' ' +
+          JSON.stringify({
+            targetPixel,
+            distance: C.Cartesian3.distance(viewer.camera.positionWC, target),
+            part: targetHit?.getProperty?.('partKind'),
+            failures,
+          }),
+      );
+    }
+    click(targetPixel);
+    await until(() => picked || pickError, '地下拾取无回调');
+    check(
+      picked?.sceneLayer === 'underground' && picked.modelAnchor.modelId === undergroundId,
+      '地下锚点错误 ' + (pickError || JSON.stringify(picked)),
+    );
+    const casingHeight = C.Cartographic.fromCartesian(target).height;
+    check(Math.abs(picked.height - casingHeight) < 1 && picked.wellDepth > 2000, '负椭球高和井口垂深');
+    check(component.value.isCurrentModelPick(picked), '地下候选可以确认');
+    const pump = C.Cartesian3.lerp(production[3], production[4], 0.2, new C.Cartesian3());
+    viewer.camera.lookAt(pump, new C.HeadingPitchRange(0.6, -0.4, 80));
+    viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
+    const pumpPixel = C.SceneTransforms.worldToWindowCoordinates(viewer.scene, pump);
+    await until(() => viewer.scene.pick(pumpPixel, 1, 1)?.getProperty?.('partKind') === 'device', '电潜泵模型可命中');
+    picked = undefined;
+    pickError = undefined;
+    click(pumpPixel);
+    await until(() => picked || pickError, '井下设备拾取无回调');
+    check(
+      picked?.sceneLayer === 'underground' && picked.modelAnchor.modelId === undergroundId && picked.height < 0,
+      '井下设备未生成地下锚点 ' + (pickError || JSON.stringify(picked)),
+    );
+    state.undergroundPicking = false;
+    state.mode = 'default';
+    const point = {
+      ...picked,
+      id: 'underground-picked',
+      entityId: 'device-below',
+      name: '电潜泵',
+      entityName: '电潜泵',
+      type: 'sensor',
+      entityType: 'DEVICE',
+      positionSource: 'device',
+    };
+    state.sensorPoints = [point];
+    await Vue.nextTick();
+    await until(() => cement.every((feature) => feature.show), '结束选点恢复水泥环');
+    check(formation.show && boreAxes.show, '结束选点恢复井轨迹和储层');
+    await until(() => component.value.getPointEntity(point.id)?.show, '地下模式显示地下设备点位');
+    const surfacePoint = {
+      ...point,
+      id: 'surface-pump-monitor',
+      entityId: 'device-surface',
+      type: 'camera',
+      sceneLayer: undefined,
+      modelAnchor: undefined,
+      height: 8,
+    };
+    const otherPoint = { ...point, id: 'other-underground-device', entityId: 'device-other', longitude: -112.997 };
+    const entity = (id) => component.value.getPointEntity(id);
+    state.undergroundDeviceOverview = true;
+    state.sensorPoints = [point, otherPoint];
+    state.cameraPoints = [surfacePoint];
+    await until(() => entity(surfacePoint.id)?.show && entity(otherPoint.id)?.show, '用户地下视角同时显示两层设备');
+    await component.value.flyToOverview();
+    const overviewCamera = C.Cartesian3.clone(viewer.camera.positionWC);
+
+    // MapHome passes the points whose device IDs match the selected asset and its descendants.
+    state.undergroundFocusAssetId = 'production';
+    state.sensorPoints = [point];
+    await until(
+      () => entity(point.id)?.show && entity(surfacePoint.id)?.show && !entity(otherPoint.id),
+      '仅保留当前资产的两层设备',
+    );
+    check(surface.show && underground.show && boreAxes.show, '选择资产时保留地上模型和整套地下模型及井轨迹');
+    check(C.Cartesian3.equals(overviewCamera, viewer.camera.positionWC), '选择资产时保持完整场景的镜头');
+    check(viewer.scene.globe.translucency.enabled, '资产切换时保留局部透视');
+    const translucency = viewer.scene.globe.translucency.rectangle;
+    check(
+      C.Rectangle.contains(translucency, C.Cartographic.fromDegrees(point.longitude, point.latitude)),
+      '局部透视覆盖匹配的地下设备位置',
+    );
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    for (const device of [point, surfacePoint]) {
+      const position = entity(device.id).position.getValue(viewer.clock.currentTime);
+      const pixel = C.SceneTransforms.worldToWindowCoordinates(viewer.scene, position);
+      check(
+        C.Cartesian3.distance(position, C.Cartesian3.fromDegrees(device.longitude, device.latitude, device.height)) <
+          0.01,
+        '保留设备正式位置',
+      );
+      check(
+        pixel &&
+          pixel.x > 0 &&
+          pixel.y > 0 &&
+          pixel.x < viewer.canvas.clientWidth &&
+          pixel.y < viewer.canvas.clientHeight,
+        '两层设备均纳入取景 ' +
+          JSON.stringify({
+            id: device.id,
+            pixel,
+            size: [viewer.canvas.clientWidth, viewer.canvas.clientHeight],
+            camera: viewer.camera.positionCartographic,
+          }),
+      );
+    }
+    check(!document.body.textContent.includes('当前资产暂无地下内容'), '有地下设备点位时不显示空状态');
+    const assetCamera = C.Cartesian3.clone(viewer.camera.positionWC);
+    state.sensorPoints = [{ ...point, online: false }];
+    await Vue.nextTick();
+    check(C.Cartesian3.equals(assetCamera, viewer.camera.positionWC), '设备状态更新不抢镜头');
+
+    state.undergroundFocusAssetId = 'injection';
+    state.sensorPoints = [otherPoint];
+    state.cameraPoints = [];
+    await until(
+      () => entity(otherPoint.id)?.show && !entity(point.id) && !entity(surfacePoint.id),
+      '切换到另一资产后移除原设备点位',
+    );
+    check(underground.show && boreAxes.show, '切换资产时完整模型和井轨迹保持显示');
+    check(C.Cartesian3.equals(assetCamera, viewer.camera.positionWC), '切换资产时保持完整场景的镜头');
+
+    state.undergroundFocusAssetId = 'surface-only';
+    state.sensorPoints = [];
+    state.cameraPoints = [surfacePoint];
+    await until(() => !entity(otherPoint.id) && entity(surfacePoint.id)?.show, '只有地上设备时仍保持显示');
+    check(underground.show && viewer.scene.globe.translucency.enabled, '只有地上设备时也保留地下模型和透视');
+    check(!document.body.textContent.includes('当前资产暂无地下内容'), '有地下模型时不显示空状态');
+
+    state.undergroundFocusAssetId = '';
+    state.sensorPoints = [point, otherPoint];
+    await until(
+      () => underground.show && entity(point.id)?.show && entity(otherPoint.id)?.show,
+      '全部资产恢复设备与整套模型',
+    );
+    picked = undefined;
     state.underground = false;
     await Vue.nextTick();
     check(!underground.show && C.Cartesian3.distance(viewer.camera.positionWC, landed) < 0.01, '返回时还原镜头');
+    check(!boreAxes.show && boreAxes.entities.values.length === 0, '地表不显示地下轨迹');
+    await until(() => !component.value.getPointEntity(point.id)?.show, '地表不显示地下设备点位');
+    check(entity(surfacePoint.id)?.show, '返回地表时保留地上设备点位');
     const wellhead = C.Cartesian3.fromDegrees(-112.997, 38.3015, 2.2);
     viewer.camera.lookAt(wellhead, new C.HeadingPitchRange(0.3, -0.55, 35));
     viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
     state.mode = 'pickPoint';
     await Vue.nextTick();
     await until(() => surface.tilesLoaded && surface.totalMemoryUsageInBytes > 0, '近景地上设备加载');
-    const pixel = C.SceneTransforms.worldToWindowCoordinates(viewer.scene, wellhead);
-    const canvas = viewer.scene.canvas;
-    const rect = canvas.getBoundingClientRect();
-    for (const type of ['pointerdown', 'pointerup']) {
-      canvas.dispatchEvent(
-        new PointerEvent(type, {
-          pointerId: 1,
-          pointerType: 'mouse',
-          clientX: rect.left + pixel.x,
-          clientY: rect.top + pixel.y,
-          bubbles: true,
-          button: 0,
-        }),
-      );
-    }
+    click(C.SceneTransforms.worldToWindowCoordinates(viewer.scene, wellhead));
     await until(() => picked || pickError, '真实设备选点无回调');
     check(
       picked?.modelAnchor?.modelId === surfaceId,
@@ -561,7 +761,26 @@ function connectPipe(child) {
     });
 }
 
+function checkOilfieldGeometry() {
+  const glb = fs.readFileSync(path.join(frontend, 'public/oilfield-demo/underground/underground.glb'));
+  const { meshes, accessors } = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)));
+  const geometry = new Map(meshes.map((mesh) => [mesh.name, accessors[mesh.primitives[0].attributes.POSITION]]));
+  const cement = [...geometry].filter(([name]) => name.endsWith('水泥环'));
+  assert.equal(cement.length, 8);
+  for (const [name, bounds] of cement) {
+    const casing = geometry.get(name.slice(0, -'水泥环'.length));
+    assert.ok(casing && Math.abs(bounds.min[1] - casing.min[1]) < 1, name + '与套管沿相同井轨迹');
+  }
+  const devices = [...geometry].filter(([name]) => !/(套管|导管|储层)/.test(name));
+  assert.equal(devices.length, 9);
+  assert.ok(
+    devices.every(([, bounds]) => bounds.max[1] < -500),
+    '井下设备保持设计测深',
+  );
+}
+
 async function main() {
+  checkOilfieldGeometry();
   const chrome = [
     process.env.CHROME_PATH,
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -614,7 +833,7 @@ async function main() {
         timeout = setTimeout(() => reject(Error('WebGL 场景验证超时')), 60000);
       }),
     ]);
-    console.log('Chrome WebGL2 通过：油田配置、两套 GLB、地上设备选点、地球预设、地下切换、失败回退、原有点位和视角。');
+    console.log('Chrome WebGL2 通过：地上与地下模型选点、井轨迹与储层、九个井下设备、井深、地下分层及相机恢复。');
   } finally {
     clearTimeout(timeout);
     const exited = child.exitCode === null ? once(child, 'exit') : Promise.resolve();

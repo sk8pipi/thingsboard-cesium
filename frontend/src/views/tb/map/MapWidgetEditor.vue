@@ -21,7 +21,7 @@
       :device-bindings="pointDeviceBindings"
       title="选择点位设备"
       ok-text="保存点位"
-      detail-hint="根据设备配置自动选择图标与详情方式。确认后进入草稿，页面保存后才同步位置。"
+      :detail-hint="pointSelectionHint"
       @cancel="cancelPointConfig"
       @ok="onSensorPointConfigured"
     />
@@ -60,10 +60,10 @@
             class="mw-btn"
             :class="{ active: editorMode === 'pickingPoint' }"
             type="button"
-            :disabled="undergroundActive || (editorMode !== 'editing' && editorMode !== 'pickingPoint')"
+            :disabled="isSavingEdit || (editorMode !== 'editing' && editorMode !== 'pickingPoint')"
             @click="togglePickingPoint"
           >
-            选点
+            {{ undergroundActive ? '地下选点' : '选点' }}
           </button>
           <button class="mw-btn" type="button" :disabled="editorMode !== 'editing'" @click="openAddPanel">
             添加部件
@@ -79,7 +79,7 @@
           <button
             class="mw-btn"
             type="button"
-            :disabled="undergroundActive || editorMode !== 'editing' || isSavingEdit"
+            :disabled="editorMode !== 'editing' || isSavingEdit"
             @click="locationPanelVisible = true"
           >
             设备位置
@@ -136,6 +136,9 @@
         :scene-models="templateScene.models"
         :scene-globe="templateScene.globe"
         :underground="undergroundActive"
+        :underground-picking="
+          canEditTemplate && undergroundActive && (cesiumInteractionMode === 'pickPoint' || !!pendingPointLocation)
+        "
         :underground-view="templateScene.underground"
         @resource-status="resourceStatuses = $event"
         :enable-sensor-type-styles="true"
@@ -148,6 +151,7 @@
         @camera-click="onCameraClick"
         @map-click="onMapPicked"
         @pick-error="onPickError"
+        @pick-invalidated="invalidateUndergroundPick"
         @pick-start="errorMsg = ''"
       />
 
@@ -299,11 +303,9 @@
       />
 
       <div v-if="editorMode === 'pickingPoint'" class="mw-mode-banner">
-        <div class="mw-mode-banner__text"
-          >{{
-            relocatingPointId ? '请选择新的安装位置' : '请点击安装位置'
-          }}：模型表面自动贴附并跟随，地形位置不绑定模型</div
-        >
+        <div class="mw-mode-banner__text">{{
+          undergroundActive ? '点击可见的地下模型表面' : '请点击安装位置：模型表面自动贴附，地形位置不绑定模型'
+        }}</div>
         <button class="mw-btn" type="button" @click="cancelPickingPoint">取消选点</button>
       </div>
 
@@ -597,6 +599,9 @@
             经度 {{ formatCoordinate(pendingPointLocation?.longitude) }}，纬度
             {{ formatCoordinate(pendingPointLocation?.latitude) }}，椭球高度
             {{ formatHeight(pendingPointLocation?.height) }} m
+            <span v-if="pendingPointLocation?.wellDepth != null">
+              ，距井口垂深 {{ formatHeight(pendingPointLocation.wellDepth) }} m
+            </span>
           </div>
           <div class="mw-dialog-actions">
             <button
@@ -1014,6 +1019,25 @@
   const pageSettingsVisible = ref(false);
   const undergroundActive = ref(false);
   const resourceStatuses = ref<Record<string, string>>({});
+  const pointSelectionHint = computed(() => {
+    const location = pendingPointLocation.value;
+    if (location?.sceneLayer !== 'underground')
+      return '根据设备配置自动选择图标与详情方式。确认后进入草稿，页面保存后才同步位置。';
+    const depth = location.wellDepth == null ? '' : '，距井口垂深 ' + formatHeight(location.wellDepth) + ' m';
+    return (
+      locationDescription(location) +
+      '。经度 ' +
+      formatCoordinate(location.longitude) +
+      '，纬度 ' +
+      formatCoordinate(location.latitude) +
+      '，椭球高度 ' +
+      formatHeight(location.height) +
+      ' m' +
+      depth +
+      '。'
+    );
+  });
+  watch(undergroundActive, invalidateUndergroundPick);
   watch(
     () => JSON.stringify(templateScene.value.globe ?? null),
     () => {
@@ -1031,13 +1055,18 @@
       !templateScene.value.underground?.enabled ||
       isSavingEdit.value ||
       removedPointsLoading.value ||
-      (editorMode.value !== 'editing' && editorMode.value !== 'view')
+      (!undergroundActive.value && editorMode.value !== 'editing' && editorMode.value !== 'view')
     )
       return;
     editPointId.value = '';
     locationPanelVisible.value = false;
     closeRemovedPoints();
+    if (undergroundActive.value) invalidateUndergroundPick();
     undergroundActive.value = !undergroundActive.value;
+  }
+
+  function invalidateUndergroundPick() {
+    if (editorMode.value === 'pickingPoint' || pendingPointLocation.value) cancelPickingPoint();
   }
 
   function checkSceneDraft(scene: MapTemplateScene) {
@@ -1465,12 +1494,7 @@
     sensorStylePanelVisible.value = false;
   }
   const canSaveEdit = computed(
-    () =>
-      !undergroundActive.value &&
-      !isSavingEdit.value &&
-      !removedPointsLoading.value &&
-      canEditTemplate.value &&
-      editorMode.value === 'editing',
+    () => !isSavingEdit.value && !removedPointsLoading.value && canEditTemplate.value && editorMode.value === 'editing',
   );
   const dashboardId = computed(() => String(route.query.dashboardId || ''));
   const isDashboardTemplateMode = computed(() => Boolean(dashboardId.value));
@@ -2459,8 +2483,16 @@
   }
 
   function startPickingPoint() {
-    if (undergroundActive.value) return false;
     if (editorMode.value !== 'editing' || isSavingEdit.value || removedPointsLoading.value) return false;
+    if (
+      undergroundActive.value &&
+      !effectiveAnchorModels.value.some(
+        (model) => model.layer === 'underground' && resourceStatuses.value[model.id] === 'ready',
+      )
+    ) {
+      errorMsg.value = '当前没有就绪的地下模型，请加载后再选点';
+      return false;
+    }
     closeRemovedPoints();
     clearPointPicking();
     closeAllOverlays();
@@ -2487,6 +2519,7 @@
 
   function onMapPicked(location: MapPickedLocation) {
     if (editorMode.value !== 'pickingPoint' || isSavingEdit.value) return;
+    if (undergroundActive.value && (!location.modelAnchor || location.sceneLayer !== 'underground')) return;
     pendingPointLocation.value = location;
     if (relocatingPointId.value || restoringPoint.value) editorMode.value = 'selectingPointType';
     else {
@@ -2507,7 +2540,6 @@
   }
 
   function openPointActions(point: MapPoint) {
-    if (undergroundActive.value) return;
     if (editorMode.value !== 'editing' || isSavingEdit.value) return;
     closeAllOverlays();
     editPointId.value = point.id;
@@ -2532,7 +2564,7 @@
   }
 
   function pointWithPickedLocation(point: MapPoint, location: MapPickedLocation): MapPoint {
-    const { modelAnchor: _oldAnchor, ...ground } = point;
+    const { modelAnchor: _oldAnchor, sceneLayer: _oldLayer, ...ground } = point;
     const positioned = location.modelAnchor
       ? attachPoint(point, location)
       : {
@@ -2716,6 +2748,7 @@
       height: location.height ?? 0,
       heightMode: 'absolute' as const,
       modelAnchor: location.modelAnchor,
+      ...(location.sceneLayer ? { sceneLayer: location.sceneLayer } : {}),
       positionSource: 'template' as const,
       locationPending: true,
       locationRevision: readDeviceLocation(templateRuntimeDevices.value[deviceId]?.deviceLocation)?.revision ?? 0,
@@ -2856,8 +2889,8 @@
     renderGrid();
   }
 
-  function leaveEditMode() {
-    undergroundActive.value = false;
+  function leaveEditMode(keepUnderground = false) {
+    if (!keepUnderground) undergroundActive.value = false;
     restoredPositionReads.clear();
     clearDragHint();
     clearPointPicking();
@@ -3036,7 +3069,7 @@
           ' 个。冲突请在设备位置面板核对后重新确认。取消编辑不会撤销已保存结果。';
       } else {
         saveStatus.value = '模板已保存，设备坐标同步完成（' + candidates.length + ' 个）。';
-        leaveEditMode();
+        leaveEditMode(true);
         void refreshTemplateRuntime();
       }
     } catch (error) {

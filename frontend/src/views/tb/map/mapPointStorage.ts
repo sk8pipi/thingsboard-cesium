@@ -20,6 +20,7 @@ export function normalizeMapPoint(point: unknown): MapPoint | null {
   ).trim();
 
   const basePoint = {
+    ...(rawPoint.sceneLayer === 'underground' ? { sceneLayer: 'underground' as const } : {}),
     // 保留无效/未来版本绑定，由统一解析器显式提示，不能静默退回设备定位。
     modelAnchor:
       rawPoint.modelAnchor && typeof rawPoint.modelAnchor === 'object'

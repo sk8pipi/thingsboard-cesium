@@ -9,6 +9,7 @@ import {
   createModelPlacementMatrix,
   getModelRevision,
   resolveModelAnchor,
+  type SceneModelRuntime,
   worldToLocation,
 } from '../src/views/tb/map/services/mapModelAnchorService';
 
@@ -22,6 +23,7 @@ const names = [
   'applyBasePointVisibility',
   'isCurrentModelPick',
   'getPointAnchorStatus',
+  'pickedWellDepth',
 ];
 const functions = file.statements.filter(ts.isFunctionDeclaration).filter((node) => names.includes(node.name!.text));
 assert.equal(functions.length, names.length);
@@ -40,7 +42,13 @@ const ground = Cesium.Cartesian3.fromDegrees(114, 30, 5);
 const frame = new Cesium.Event();
 const sensorSource = { show: true };
 const cameraSource = { show: true };
-const props = { mode: 'pickPoint', pickModelId: '', hideBasePoints: false };
+const props = {
+  mode: 'pickPoint',
+  pickModelId: '',
+  hideBasePoints: false,
+  underground: false,
+  undergroundPicking: false,
+};
 let pickedObject: any = { primitive: target };
 let pickedWorld: Cesium.Cartesian3 | undefined = world;
 let groundWorld: Cesium.Cartesian3 | undefined = ground;
@@ -69,7 +77,9 @@ const viewer = {
     },
   },
 };
-const runtimes = new Map([[model.id, { model, status: 'ready', matrix: createModelPlacementMatrix(model, 0) }]]);
+const runtimes = new Map<string, SceneModelRuntime>([
+  [model.id, { model, status: 'ready', matrix: createModelPlacementMatrix(model, 0) }],
+]);
 const context = vm.createContext({
   viewer,
   modelPickBusy: false,
@@ -88,6 +98,7 @@ const context = vm.createContext({
   worldToLocation,
   getModelRevision,
   resolveModelAnchor,
+  matchesUndergroundAsset: () => true,
   emit: (name: string, payload: any) => events.push({ name, payload }),
   result: {},
 });
@@ -158,6 +169,29 @@ assert.equal(
   false,
 );
 props.mode = 'pickPoint';
+props.underground = true;
+events.length = 0;
+await click();
+assert.equal(events.length, 0, '只读地下视图不会开启拾取');
+props.undergroundPicking = true;
+const beforeReads = groundReads;
+await click();
+assert.equal(events.at(-1)?.name, 'pick-error', '地下模式拒绝地表模型');
+pickedObject = undefined;
+await click();
+assert.equal(events.at(-1)?.name, 'pick-error', '地下空白不回退地球');
+assert.equal(groundReads, beforeReads);
+runtimes.get(model.id)!.model = { ...model, layer: 'underground' };
+pickedObject = { primitive: target };
+pickedWorld = Cesium.Cartesian3.fromDegrees(114, 30, -180);
+await click();
+const undergroundHit = events.at(-1)?.payload;
+assert.equal(undergroundHit.sceneLayer, 'underground');
+assert.ok(Math.abs(undergroundHit.height + 180) < 0.001);
+assert.equal(api.isCurrentModelPick(undergroundHit), true);
+props.underground = false;
+assert.equal(api.isCurrentModelPick(undergroundHit), false, '返回地表后地下候选不得再确认');
+pickedWorld = world;
 const unloading = click();
 destroyed = true;
 await unloading;

@@ -50,8 +50,7 @@
         <p
           >可以引用 Cesium ion 的 3D Tiles Asset ID 或 tileset.json 地址。使用 add 追加模型，replace
           替换资源清单。已定位资源使用 tileset 模式。局部模型使用 local
-          模式并提供经纬度、地形高度偏移、航向、俯仰、横滚和缩放。地下资源可用 scopeAssetId 指定 ThingsBoard 资产
-          UUID。</p
+          模式并提供经纬度、地形高度偏移、航向、俯仰、横滚和缩放。用户页的资产筛选应用于设备点位。</p
         >
         <pre>{{ resourceExample }}</pre>
       </details>
@@ -78,6 +77,17 @@
           step="0.05"
           :value="view.opacity"
           @input="patchView({ opacity: numberValue($event) })"
+        />
+      </label>
+      <label class="map-top-bar-settings__field">
+        <span>地下模型亮度 · {{ (view.brightness ?? DEFAULT_UNDERGROUND_BRIGHTNESS).toFixed(1) }}×</span>
+        <input
+          type="range"
+          min="0.5"
+          max="3"
+          step="0.1"
+          :value="view.brightness ?? DEFAULT_UNDERGROUND_BRIGHTNESS"
+          @input="patchView({ brightness: numberValue($event) })"
         />
       </label>
       <small>已配置 {{ view.wells.length }} 口示意井。井口使用椭球高度，井深使用垂深，单位为米。</small>
@@ -314,6 +324,7 @@
   import { resolveMapLogoImageSrc } from '../services/mapLogoImageService';
   import { resolveMapPublicAssetUrl } from '../mapSceneConfig';
   import {
+    DEFAULT_UNDERGROUND_BRIGHTNESS,
     defaultUndergroundView,
     type MapTemplateScene,
     type MapSceneModel,

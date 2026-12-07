@@ -19,6 +19,11 @@ export interface MapAssetTreeNode extends MapAssetOption {
   children: MapAssetTreeNode[];
 }
 
+export interface MapAssetScope {
+  deviceIds: ReadonlySet<string>;
+  assetIds?: ReadonlySet<string>;
+}
+
 // Cache lives within one MapHome instance; refresh/unmount replaces or clears it.
 export function createAssetRelationCache(fetchRelations: FetchAssetContainsRelations, ttl = 30000, now = Date.now) {
   const cache = new Map<string, { expires: number; promise: Promise<readonly AssetContainsRelation[]> }>();
@@ -63,7 +68,39 @@ export async function loadMapAssetHierarchy(
       relations.set(batch[offset].id, result);
     });
   }
-  return buildMapAssetHierarchy(unique, relations);
+  return { ...buildMapAssetHierarchy(unique, relations), assets: unique, relations };
+}
+
+export function scopeMapAssetHierarchy(
+  catalog: Awaited<ReturnType<typeof loadMapAssetHierarchy>>,
+  scope: MapAssetScope,
+) {
+  const { roots, relations } = catalog;
+  const assetIds = new Set<string>();
+  const parentsByAssetId = new Map<string, Set<string>>();
+
+  for (const [id, outgoing] of relations) {
+    if (scope.assetIds?.has(id)) assetIds.add(id);
+    for (const { type, typeGroup, to } of outgoing) {
+      if (type !== 'Contains' || typeGroup !== 'COMMON' || !to?.id) continue;
+      if (to.entityType === 'DEVICE' && scope.deviceIds.has(to.id)) assetIds.add(id);
+      if (to.entityType !== 'ASSET' || !relations.has(to.id)) continue;
+      const parents = parentsByAssetId.get(to.id) ?? new Set<string>();
+      parents.add(id);
+      parentsByAssetId.set(to.id, parents);
+    }
+  }
+
+  // The Set iterator also visits newly added ancestors, and cycles cannot add an asset twice.
+  for (const id of assetIds) {
+    for (const parent of parentsByAssetId.get(id) ?? []) assetIds.add(parent);
+  }
+
+  function prune(nodes: MapAssetTreeNode[]): MapAssetTreeNode[] {
+    return nodes.filter((node) => assetIds.has(node.id)).map((node) => ({ ...node, children: prune(node.children) }));
+  }
+
+  return { roots: prune(roots), assets: catalog.assets.filter((asset) => assetIds.has(asset.id)), assetIds };
 }
 
 export function buildMapAssetHierarchy(

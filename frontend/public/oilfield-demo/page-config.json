@@ -38,7 +38,8 @@
   },
   "underground": {
     "enabled": true,
-    "opacity": 0.18,
+    "opacity": 0.1,
+    "brightness": 1.6,
     "wells": []
   }
 }
