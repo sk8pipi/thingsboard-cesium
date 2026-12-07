@@ -36,8 +36,8 @@ import {
 } from '../src/views/tb/map/mapTemplateConfig';
 
 // 执行实际 SFC 声明；隔离网络，绝不向测试环境/用户设备写数据。
-function compileFunctions(names: string[], globals: Record<string, any>) {
-  const source = fs.readFileSync(new URL('../src/views/tb/map/MapWidgetEditor.vue', import.meta.url), 'utf8');
+function compileFunctions(names: string[], globals: Record<string, any>, component = 'MapWidgetEditor') {
+  const source = fs.readFileSync(new URL(`../src/views/tb/map/${component}.vue`, import.meta.url), 'utf8');
   const { descriptor, errors } = parse(source);
   assert.deepEqual(errors, []);
   const file = ts.createSourceFile('component.ts', descriptor.scriptSetup!.content, ts.ScriptTarget.Latest, true);
@@ -81,6 +81,77 @@ for (const name of [
 
 const ref = (value: any) => ({ value });
 const clone = (value: any) => JSON.parse(JSON.stringify(value));
+{
+  let overviewCalls = 0;
+  const assetId = ref('injection');
+  const assetDevices = ref(new Set(['device-a']));
+  const underground = ref(true);
+  const { api: home } = compileFunctions(
+    ['handleTopBarAction'],
+    {
+      userStore: { getAuthority: 'CUSTOMER_USER' },
+      executeMapTopBarAction: async (type: string, { handlers }: Record<string, any>) => {
+        await handlers[type]();
+        return { type, status: 'executed' };
+      },
+      mapHomeRef: ref(null),
+      cesiumMapRef: ref({
+        flyToOverview: () => {
+          overviewCalls += 1;
+        },
+      }),
+      openHome() {},
+      appliedAssetId: assetId,
+      appliedAssetDeviceIds: assetDevices,
+      undergroundActive: underground,
+    },
+    'MapHome',
+  );
+  await home.handleTopBarAction('overview');
+  assert.equal(overviewCalls, 1);
+  assert.equal(assetId.value, 'injection');
+  assert.deepEqual([...assetDevices.value], ['device-a']);
+  assert.equal(underground.value, true);
+}
+{
+  const initialViewport = createDefaultMapTemplateState().viewport;
+  const entry = (i: string) => ({ i, x: 0, y: 0, w: 4, h: 3 });
+  const canvases = {
+    layout: ref([entry('default')]),
+    templateViewport: ref(initialViewport),
+    defaultDashboardCanvas: ref({ layout: [], viewport: initialViewport }),
+    activeDashboardAssetId: ref(''),
+    dashboardAssets: ref([{ value: 'inj' }, { value: 'prod' }]),
+    assetDashboards: ref({}),
+    widgets: ref({ default: {}, injection: {}, production: {} }),
+    editorMode: ref('editing'),
+    isSavingEdit: ref(false),
+    selectedWidgetId: ref(''),
+    cloneJson: clone,
+    renderGrid() {},
+  };
+  const { api: editor } = compileFunctions(
+    ['collectDashboardCanvases', 'selectDashboardCanvas', 'removeActiveDashboardCanvas', 'deleteUnusedDashboardWidget'],
+    canvases,
+  );
+  editor.selectDashboardCanvas('inj');
+  assert.equal(canvases.layout.value.length, 0);
+  canvases.layout.value = [entry('injection')];
+  canvases.templateViewport.value = { ...initialViewport, rows: 30 };
+  editor.selectDashboardCanvas('prod');
+  canvases.layout.value = [entry('production')];
+  editor.selectDashboardCanvas('inj');
+  assert.equal(canvases.layout.value[0].i, 'injection');
+  assert.equal(canvases.templateViewport.value.rows, 30);
+  const draft = editor.collectDashboardCanvases();
+  assert.equal(draft.defaultCanvas.layout[0].i, 'default');
+  assert.equal(draft.assets.prod.layout[0].i, 'production');
+  editor.removeActiveDashboardCanvas();
+  const remaining = editor.collectDashboardCanvases();
+  assert.equal(canvases.layout.value[0].i, 'default');
+  assert.deepEqual(Object.keys(remaining.assets), ['prod']);
+  assert.deepEqual(Object.keys(canvases.widgets.value).sort(), ['default', 'production']);
+}
 const original: MapPoint = {
   id: 's1',
   name: '传感器',
@@ -459,13 +530,17 @@ assert.equal(persisted.mapPoints[0].deviceLocationSynced, true);
 assert.equal(saveGlobals.editorMode.value, 'view');
 assert.equal(saveGlobals.isSavingEdit.value, false);
 
-// 页面配置保存需重新检查服务端当前绑定；仅改变地下展示时不写设备位置。
+// 页面配置保存需重新检查服务端当前绑定；仅改变显示设置和仪表盘时不写设备位置。
 const savedScreen = createDefaultMapTemplateState();
 savedScreen.scene = { globeOnly: false, terrains: [], models: [model] };
 savedScreen.mapPoints = [{ ...original, modelAnchor: anchor, positionSource: 'device' }];
 const modifiedScreen = clone(savedScreen);
 modifiedScreen.scene.models[0].scale = 2;
 modifiedScreen.scene.underground = { enabled: true, opacity: 0.3, brightness: 1.8, wells: [] };
+modifiedScreen.assetDashboards['11111111-1111-1111-1111-111111111111'] = {
+  layout: [],
+  viewport: savedScreen.viewport,
+};
 const { api: pageSaver } = compileFunctions(['saveEdit', 'adoptSavedState'], {
   ...saveGlobals,
   getEditorState: () => clone(modifiedScreen),
@@ -475,12 +550,13 @@ const { api: pageSaver } = compileFunctions(['saveEdit', 'adoptSavedState'], {
 saveGlobals.editorMode.value = 'editing';
 events.length = 0;
 await pageSaver.saveEdit();
-assert.deepEqual(events, []);
+assert.equal(events.length, 0);
 assert.match(saveGlobals.errorMsg.value, /楼栋.*1 个点位/);
 modifiedScreen.scene.models = clone(savedScreen.scene.models);
 await pageSaver.saveEdit();
 assert.deepEqual(events, ['template']);
 assert.deepEqual(persisted.mapPoints, savedScreen.mapPoints);
+assert.deepEqual(persisted.assetDashboards, modifiedScreen.assetDashboards);
 
 const belowDraft = {
   ...original,

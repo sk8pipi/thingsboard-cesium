@@ -27,6 +27,7 @@
           :tree="assetTree"
           :warning="assetTreeWarning"
           :selected-asset-id="appliedAssetId"
+          :dashboard-view-label="assetDashboardLabel"
           :catalog-loading="assetCatalogLoading"
           :resolving="assetRelationResolving"
           :error="assetFilterError"
@@ -66,8 +67,9 @@
       ref="mapWidgetLayerRef"
       class="map-widgets"
       :storage-key="storageKey"
-      :data="assignedTemplateState"
+      :data="activeWidgetLayerData"
       :runtime-devices="assignedTemplateRuntimeDevices"
+      :scope-device-ids="activeDashboard.dedicated ? appliedAssetDeviceIds : null"
       :runtime="datasourceRuntime"
       :screen-metrics="mapScreen.metrics.value"
       @alarm-focus="onAlarmFocus"
@@ -172,6 +174,7 @@
     DEFAULT_MAP_TEMPLATE_VIEWPORT,
     mapTemplateAppearanceStyle,
     normalizeMapTemplateState,
+    resolveMapDashboardCanvas,
     resolveMapTemplateViewportForLayout,
     type MapTopBarActionType,
     type MapTemplateState,
@@ -264,10 +267,21 @@
   const availableTopBarActions = computed(() =>
     getAvailableMapTopBarActions(topBarConfig.value.actions, userStore.getAuthority),
   );
+  const appliedAssetId = ref('');
+  const activeDashboard = computed(() => resolveMapDashboardCanvas(assignedTemplateState.value, appliedAssetId.value));
+  const activeWidgetLayerData = computed(() => {
+    const state = assignedTemplateState.value;
+    const canvas = activeDashboard.value.canvas;
+    return state && canvas ? { ...state, layout: canvas.layout } : state;
+  });
+  const assetDashboardLabel = computed(() => {
+    if (!Object.keys(assignedTemplateState.value?.assetDashboards || {}).length) return '';
+    return activeDashboard.value.dedicated ? '专属仪表盘' : '默认仪表盘';
+  });
   const responsiveTemplateViewport = computed(() =>
     resolveMapTemplateViewportForLayout(
-      assignedTemplateState.value?.viewport || DEFAULT_MAP_TEMPLATE_VIEWPORT,
-      assignedTemplateState.value?.layout,
+      activeDashboard.value.canvas?.viewport || DEFAULT_MAP_TEMPLATE_VIEWPORT,
+      activeDashboard.value.canvas?.layout,
       assignedTemplateState.value?.widgets,
     ),
   );
@@ -294,7 +308,6 @@
   }
   let assetRelations = newAssetRelationCache();
   const requestedAssetId = ref('');
-  const appliedAssetId = ref('');
   const undergroundActive = ref(false);
   watch(currentAssignedTemplateDashboardId, () => {
     undergroundActive.value = false;
@@ -313,6 +326,7 @@
   const assetScope = computed<MapAssetScope>((previous) => {
     const template = assignedTemplateState.value;
     const deviceIds = new Set<string>();
+    const assetIds = new Set(Object.keys(template?.assetDashboards || {}));
     if (template) {
       for (const point of filterExcludedMapPoints(template.mapPoints, template.excludedDeviceIds)) {
         if (point.entityType === 'DEVICE' && point.entityId) deviceIds.add(point.entityId);
@@ -322,11 +336,13 @@
     if (
       previous &&
       previous.deviceIds.size === deviceIds.size &&
-      [...deviceIds].every((id) => previous.deviceIds.has(id))
+      [...deviceIds].every((id) => previous.deviceIds.has(id)) &&
+      previous.assetIds?.size === assetIds.size &&
+      [...assetIds].every((id) => previous.assetIds?.has(id))
     ) {
       return previous;
     }
-    return { deviceIds };
+    return { deviceIds, assetIds };
   });
   const scopedAssetCatalog = computed(() =>
     assetCatalog.value ? scopeMapAssetHierarchy(assetCatalog.value, assetScope.value) : null,

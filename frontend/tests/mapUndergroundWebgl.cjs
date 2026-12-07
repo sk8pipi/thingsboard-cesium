@@ -587,6 +587,67 @@ async function checkOilfield(Component, Vue, C, importScene) {
   }
 }
 
+async function checkDashboardLayer(Layer, Vue, resolveCanvas, defaults) {
+  const first = '11111111-1111-1111-1111-111111111111';
+  const second = '22222222-2222-2222-2222-222222222222';
+  const item = (i) => ({ i, x: 0, y: 0, w: 3, h: 3 });
+  const template = {
+    ...defaults,
+    layout: [item('default')],
+    widgets: Object.fromEntries(['default', 'injection', 'production'].map((id) => [id, { id }])),
+    assetDashboards: {
+      [first]: { layout: [item('injection')], viewport: defaults.viewport },
+      [second]: { layout: [item('production')], viewport: defaults.viewport },
+    },
+  };
+  const selected = Vue.ref('');
+  const events = [];
+  const container = document.createElement('div');
+  document.body.append(container);
+  const app = Vue.createApp({
+    render() {
+      const { canvas, dedicated } = resolveCanvas(template, selected.value);
+      const isFirst = selected.value === first;
+      return Vue.h(Layer, {
+        storageKey: 'map-widget-layer-test',
+        data: { ...template, layout: canvas.layout },
+        runtimeDevices: { inj: {}, prod: {} },
+        scopeDeviceIds: dedicated ? new Set([isFirst ? 'inj' : 'prod']) : null,
+        runtime: {
+          connect() {},
+          unmountWidgetRuntime(id) {
+            events.push(id);
+          },
+        },
+      });
+    },
+  });
+  const check = async (assetId, widgetId, deviceIds) => {
+    selected.value = assetId;
+    for (let i = 0; i < 10; i++) await Vue.nextTick();
+    const widgets = [...container.querySelectorAll('[data-fixture-widget]')];
+    const expected = widgetId + ':' + deviceIds;
+    if (widgets.length !== 1 || widgets[0].textContent !== expected) {
+      throw Error('仪表盘切换结果错误：' + expected + ' / ' + widgets.map((el) => el.textContent).join(','));
+    }
+  };
+  try {
+    app.mount(container);
+    await check('', 'default', 'inj,prod');
+    await check(first, 'injection', 'inj');
+    selected.value = second;
+    await Vue.nextTick();
+    await check(first, 'injection', 'inj');
+    await check(second, 'production', 'prod');
+    await check('unconfigured', 'default', 'inj,prod');
+    await check('', 'default', 'inj,prod');
+    if (!events.includes('injection') || !events.includes('production')) throw Error('切换后旧部件订阅未释放');
+  } finally {
+    app.unmount();
+    container.remove();
+  }
+}
+
 async function buildFixture() {
   const sourceFile = path.join(frontend, 'src/views/tb/map/CesiumMap.vue');
   // 禁用外部服务。保留 SFC 内的资源加载、视角、渲染与点位逻辑。
@@ -611,12 +672,15 @@ async function buildFixture() {
     bundle: true,
     format: 'esm',
     platform: 'browser',
+    loader: { '.css': 'empty' },
     stdin: {
       contents: `import Component from 'test-sfc';import * as Vue from 'vue';import * as C from 'cesium';
-      import Panel from 'test-settings';import {createDefaultMapTemplateState} from './src/views/tb/map/mapTemplateConfig.ts';
+      import Panel from 'test-settings';import Layer from 'test-dashboard-layer';
+      import {createDefaultMapTemplateState,resolveMapDashboardCanvas} from './src/views/tb/map/mapTemplateConfig.ts';
       import {importPageDraft,readPageDocument} from './src/views/tb/map/services/mapScenePageConfig.ts';
       export const run = async () => {
         await (${checkPageSettings.toString()})(Panel,Vue,createDefaultMapTemplateState());
+        await (${checkDashboardLayer.toString()})(Layer,Vue,resolveMapDashboardCanvas,createDefaultMapTemplateState());
         await (${checkMap.toString()})(Component,Vue,C);
         await (${checkOilfield.toString()})(Component,Vue,C,json => importPageDraft(readPageDocument(json),
           ['globe','resources','underground'],createDefaultMapTemplateState()).scene);
@@ -637,6 +701,10 @@ async function buildFixture() {
         setup(build) {
           build.onResolve({ filter: /^test-settings$/ }, () => ({
             path: path.join(path.dirname(sourceFile), 'components/MapTopBarSettingsPanel.vue'),
+            namespace: 'panel',
+          }));
+          build.onResolve({ filter: /^test-dashboard-layer$/ }, () => ({
+            path: path.join(path.dirname(sourceFile), 'MapWidgetLayer.vue'),
             namespace: 'panel',
           }));
           build.onLoad({ filter: /.*/, namespace: 'panel' }, ({ path: filename }) => {
@@ -661,6 +729,23 @@ async function buildFixture() {
             loader: 'ts',
           }));
           build.onResolve({ filter: /api\/tb\/images$/ }, () => ({ path: 'images', namespace: 'offline' }));
+          build.onResolve(
+            { filter: /\/dashboard\/runtime\/(datasourceRuntime|widgets\/(WidgetHost.vue|core\/widgetInstance))$/ },
+            (args) => ({
+              path: args.path,
+              namespace: 'widget-transport',
+            }),
+          );
+          build.onLoad({ filter: /.*/, namespace: 'widget-transport' }, () => ({
+            contents: `import { h } from 'vue';
+              export const createDatasourceRuntime = () => { throw Error('缺少测试运行时'); };
+              export const normalizeWidgetRecord = (widgets) => widgets || {};
+              export const widgetAppearanceStyleText = () => '';
+              export default ({ widget, context }) => h('div', {'data-fixture-widget': true},
+                widget.id + ':' + Object.keys(context.runtimeDevices || {}).join(','));`,
+            resolveDir: frontend,
+            loader: 'js',
+          }));
           build.onLoad({ filter: /.*/, namespace: 'offline' }, () => ({
             contents: `export function downloadImage(){throw Error("测试未使用私有图片")}
               export const uploadImage = downloadImage, imagePreview = downloadImage, tbImagePrefix = 'tb-image;';`,

@@ -24,3 +24,5 @@
 本轮续作提供地下亮度、独立透明度、套管拾取与负高保存，保持原镜头操作。建议单独提交 feat(map): enable underground device placement。
 
 2026-12-07 修复油田地下网格扫掠复用输入坐标造成的深度失真。地下瓦片补齐储层示意和九个设备外壳，地下浏览显示两口井的轨迹。现有模型 ID、资源路径和地理定位框架继续使用。建议提交说明为 `fix(map): restore oilfield underground geometry`。
+
+2026-12-07 增加通用的按资产仪表盘。租户管理员可编辑默认布局和资产专属布局，对油田样例可在空白布局生成默认概览、注水井和采油井仪表盘。客户用户从现有「按资产显示」入口切换点位及布局。建议人工提交说明为 `feat(map): switch dashboard layouts by asset`。

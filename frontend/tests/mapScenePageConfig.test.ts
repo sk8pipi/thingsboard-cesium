@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
+import { buildOilfieldDashboardPreset } from '../src/views/tb/map/services/oilfieldDashboardPreset';
+import {
+  createDefaultMapTemplateState,
+  getMapBusinessPoints,
+  normalizeMapTemplateState,
+  resolveMapDashboardCanvas,
+  scopeMapDashboardRuntime,
+} from '../src/views/tb/map/mapTemplateConfig';
 import fs from 'node:fs';
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc';
-import { createDefaultMapTemplateState, normalizeMapTemplateState } from '../src/views/tb/map/mapTemplateConfig';
 import {
   assertNoRemovedModelBindings,
   getEffectiveSceneModels,
@@ -141,4 +148,48 @@ for (const name of ['MapScreenTopBar', 'MapTopBarSettingsPanel', 'MapAssetSelect
     [],
   );
 }
-console.log('页面配置选择导入、追加、旧模型、导出往返、绑定保护、按钮与组件编译通过');
+const injAsset = '11111111-1111-1111-1111-111111111111';
+const prodAsset = '22222222-2222-2222-2222-222222222222';
+const shared = createDefaultMapTemplateState();
+const defaultLayout = [{ i: 'default', x: 0, y: 0, w: 2, h: 2 }];
+const injLayout = [{ i: 'inj', x: 8, y: 10, w: 4, h: 3 }];
+const views = normalizeMapTemplateState({
+  ...shared,
+  layout: defaultLayout,
+  assetDashboards: {
+    [injAsset]: { layout: injLayout, viewport: { ...shared.viewport, rows: 10, mode: 'fixed' } },
+    [prodAsset]: { layout: [], viewport: shared.viewport },
+    'invalid-asset-id': { layout: [], viewport: shared.viewport },
+  },
+});
+assert.deepEqual(resolveMapDashboardCanvas(views).canvas?.layout, defaultLayout);
+assert.deepEqual(resolveMapDashboardCanvas(views, injAsset).canvas?.layout, injLayout);
+assert.equal(resolveMapDashboardCanvas(views, injAsset).canvas?.viewport.rows, 13);
+assert.equal(resolveMapDashboardCanvas(views, prodAsset).dedicated, true);
+assert.deepEqual(resolveMapDashboardCanvas(views, prodAsset).canvas?.layout, []);
+assert.equal(resolveMapDashboardCanvas(views, 'unconfigured').dedicated, false);
+assert.equal(resolveMapDashboardCanvas(views, '__proto__').dedicated, false);
+assert.deepEqual(Object.keys(views.assetDashboards), [injAsset, prodAsset]);
+const runtime = { inj: '注水井', prod: '采油井' };
+assert.deepEqual(scopeMapDashboardRuntime(runtime, new Set(['inj'])), { inj: '注水井' });
+assert.equal(scopeMapDashboardRuntime(runtime, null), runtime);
+assert.deepEqual(
+  getMapBusinessPoints({ excludedDeviceIds: ['inj', 'prod'] }, new Set(['inj'])).map((p) => p.entityId),
+  ['inj'],
+);
+const demoDevices = [
+  { deviceId: 'inj', deviceName: 'INJ-01 · 井口压力变送器' },
+  { deviceId: 'prod', deviceName: 'PROD-01 · 井口压力变送器' },
+];
+const oilfieldPreset = buildOilfieldDashboardPreset('all', demoDevices);
+assert.deepEqual(
+  oilfieldPreset.widgets.map((w) => w.config.datasources?.[0]?.entityId),
+  ['inj', 'prod'],
+);
+assert.deepEqual(
+  oilfieldPreset.widgets.map((w) => w.config.datasources?.[0]?.keys?.[0]),
+  ['wellheadPressure', 'tubingPressure'],
+);
+assert.equal(buildOilfieldDashboardPreset('INJ-01', demoDevices).widgets.length, 1);
+assert.equal(buildOilfieldDashboardPreset('INJ-01', [...demoDevices, demoDevices[0]]).widgets.length, 0);
+console.log('页面配置、绑定保护、仪表盘视图、油田预设与组件编译通过');

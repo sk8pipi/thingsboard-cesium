@@ -4,7 +4,7 @@
       <template #content>
         <section class="map-asset-selector__panel" aria-label="资产点位筛选">
           <header class="map-asset-selector__panel-header">
-            <strong>按资产显示点位</strong>
+            <strong>{{ dashboardViewLabel ? '按资产显示' : '按资产显示点位' }}</strong>
             <span>{{ visiblePointCount }}/{{ totalPointCount }} 个点位</span>
             <button
               class="map-asset-selector__refresh"
@@ -15,6 +15,7 @@
               刷新目录
             </button>
           </header>
+          <div v-if="dashboardViewLabel" class="map-asset-selector__state" role="status">{{ dashboardViewLabel }}</div>
 
           <input
             v-model="searchText"
@@ -46,7 +47,9 @@
               <Icon icon="ant-design:global-outlined" :size="18" />
               <span class="map-asset-selector__option-copy">
                 <strong>全部资产</strong>
-                <small>显示当前大屏的全部传感器和监控点位</small>
+                <small>{{
+                  dashboardViewLabel ? '显示全部点位和默认仪表盘' : '显示当前大屏的全部传感器和监控点位'
+                }}</small>
               </span>
             </button>
 
@@ -119,7 +122,7 @@
           'map-asset-selector__trigger--error': Boolean(error),
         }"
         type="button"
-        :title="triggerTitle"
+        :title="[triggerTitle, dashboardViewLabel].filter(Boolean).join(' · ')"
         :aria-label="label || '按资产显示点位'"
       >
         <Icon
@@ -130,6 +133,9 @@
           selectedAssetId ? selectedAssetName : label || selectedAssetName
         }}</span>
         <span class="map-asset-selector__trigger-count">{{ visiblePointCount }}/{{ totalPointCount }}</span>
+        <span v-if="dashboardViewLabel === '默认仪表盘' && selectedAssetId" class="map-asset-selector__trigger-count">
+          {{ dashboardViewLabel }}
+        </span>
         <Icon icon="ant-design:down-outlined" :size="12" />
       </button>
     </APopover>
@@ -160,6 +166,7 @@
       tree?: readonly MapAssetTreeNode[];
       warning?: string;
       selectedAssetId?: string;
+      dashboardViewLabel?: string;
       catalogLoading?: boolean;
       resolving?: boolean;
       error?: string;

@@ -56,3 +56,10 @@
 
 - `node tests/mapUndergroundWebgl.cjs` 通过。用已绑定其他资产的测试模型和未绑定资产的油田瓦片验证，用户切换设备资产时保留地表和地下模型、示意井、井轨迹、局部透视和当前镜头，同时移除资产范围以外的设备点位。
 - 实际 `MapHome.vue` 在模拟关系下通过资产切换验证，设备资产选择只用于点位和无模型场景的取景。`mapAssetHierarchy` 和定向 ESLint 通过，类型检查仍有其他文件的既有报错。
+
+## 2026-12-07 按资产切换仪表盘
+
+- Chrome WebGL2 通过。现有浏览器夹具加载真实 `MapWidgetLayer` 与 GridStack，验证默认、注水、采油、未配置资产及快速切换。部件数据传输使用测试替身，验证旧订阅释放以及按资产限定聚合数据范围。
+- `mapScenePageConfig`、`mapModelAnchorEditor`、`mapAssetPointFilter`、`mapAssetHierarchy`、`mapWidgetFullscreen` 与定向 ESLint 通过。验证旧模板兼容、草稿布局独立、删除专属布局、油田设备与 Key 绑定、仅模板保存，以及「总览」保留地下状态和资产。
+- 真实租户的油田模板未保存或变更。校验脚本仍只报告此前获准的任务共用工作树。
+- 全仓 `vue-tsc` 仍报告其他模块的既有错误，本次涉及的运行代码无类型诊断。

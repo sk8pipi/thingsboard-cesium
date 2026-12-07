@@ -28,8 +28,11 @@ export function toMapBusinessBinding(point: MapBusinessBinding): MapBusinessBind
   };
 }
 
-export function getMapBusinessPoints(state?: Partial<MapTemplateState> | null): TemplatePointLike[] {
-  return [
+export function getMapBusinessPoints(
+  state?: Partial<MapTemplateState> | null,
+  deviceIds?: ReadonlySet<string> | null,
+): TemplatePointLike[] {
+  const points = [
     ...(state?.mapPoints || []),
     ...(state?.excludedDeviceIds || []).map((id) => ({
       ...toMapBusinessBinding(state?.excludedDeviceBindings?.[id] || {}),
@@ -38,6 +41,16 @@ export function getMapBusinessPoints(state?: Partial<MapTemplateState> | null): 
       type: state?.excludedPointTypes?.[id],
     })),
   ];
+  return deviceIds ? points.filter((point) => deviceIds.has(String(point.entityId || ''))) : points;
+}
+
+export function scopeMapDashboardRuntime<T>(
+  devices: Record<string, T> | null | undefined,
+  deviceIds?: ReadonlySet<string> | null,
+) {
+  return devices && deviceIds
+    ? Object.fromEntries(Object.entries(devices).filter(([id]) => deviceIds.has(id)))
+    : devices;
 }
 
 export const DASHBOARD_MAP_WIDGET_CONFIG_KEY = '__mapWidgetEditor';
@@ -113,6 +126,8 @@ export type MapTemplateViewport = {
   rows: number;
   mode: 'fill' | 'fixed';
 };
+
+export type MapDashboardCanvas = { layout: GridItem[]; viewport: MapTemplateViewport };
 
 export type SensorDeviceTypeStyles = Record<string, SensorPointStyleOverride>;
 
@@ -279,6 +294,7 @@ export type MapTemplateState = {
   updatedTime?: number;
   scene: MapTemplateScene;
   layout: GridItem[];
+  assetDashboards: Record<string, MapDashboardCanvas>;
   widgets: Record<string, any>;
   mapPoints: MapPoint[];
   /** 仅当前模板隐藏的设备 UUID，不删除设备或改变设备权限。 */
@@ -304,6 +320,7 @@ export function createDefaultMapTemplateState(): MapTemplateState {
       terrains: [],
     },
     layout: [],
+    assetDashboards: {},
     widgets: {},
     mapPoints: [],
     excludedDeviceIds: [],
@@ -331,6 +348,14 @@ function normalizeMapTemplateViewport(
     rows: Math.max(maximumLayoutRow, Math.round(clamp(value?.rows, DEFAULT_MAP_TEMPLATE_VIEWPORT.rows, 1, 200))),
     mode: value?.mode === 'fixed' ? 'fixed' : 'fill',
   };
+}
+
+export function resolveMapDashboardCanvas(state?: MapTemplateState | null, assetId = '') {
+  const assetCanvas =
+    assetId && state?.assetDashboards && Object.hasOwn(state.assetDashboards, assetId)
+      ? state.assetDashboards[assetId]
+      : undefined;
+  return { canvas: assetCanvas || state, dedicated: Boolean(assetCanvas) };
 }
 
 export function getMapTemplateLayoutRows(layout?: GridItem[] | null): number {
@@ -388,6 +413,17 @@ export function normalizeMapTemplateState(state?: Partial<MapTemplateState> | nu
       terrains: Array.isArray(scene.terrains) ? scene.terrains : [],
     },
     layout,
+    assetDashboards: Object.fromEntries(
+      Object.entries(state?.assetDashboards || {}).flatMap(([assetId, canvas]) => {
+        if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(assetId) || !Array.isArray(canvas?.layout)) {
+          return [];
+        }
+        const assetLayout = canvas.layout.filter((item) => item && typeof item.i === 'string');
+        return [
+          [assetId, { layout: assetLayout, viewport: normalizeMapTemplateViewport(canvas.viewport, assetLayout) }],
+        ];
+      }),
+    ),
     widgets: state?.widgets && typeof state.widgets === 'object' ? state.widgets : {},
     mapPoints: Array.isArray(state?.mapPoints) ? state.mapPoints : [],
     excludedDeviceIds,

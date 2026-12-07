@@ -36,7 +36,18 @@
       <button v-for="key in pageGroups" :key="key" type="button" :aria-pressed="tab === key" @click="tab = key">
         {{ groupNames[key] }}
       </button>
+      <button
+        v-if="$slots.dashboards"
+        type="button"
+        :aria-pressed="tab === 'dashboards'"
+        @click="openDashboardSettings"
+      >
+        仪表盘视图
+      </button>
     </nav>
+    <section v-if="tab === 'dashboards'" class="map-top-bar-settings__section">
+      <slot name="dashboards"></slot>
+    </section>
     <section v-if="tab === 'resources'" class="map-top-bar-settings__section">
       <a :href="oilfieldConfigUrl" download="油田场景配置.json">下载油田场景配置</a>
       <p v-if="!resourceModels.length">此大屏当前仅显示地球。</p>
@@ -354,6 +365,7 @@
     close: [];
     'update:scene': [value: MapTemplateScene];
     'toggle-underground': [];
+    'open-dashboards': [];
   }>();
 
   const LOGO_MAX_FILE_SIZE = 2 * 1024 * 1024;
@@ -367,7 +379,7 @@
   let logoPreviewRequestId = 0;
   const { showMessage } = useMessage();
 
-  const tab = ref<PageGroup>('resources');
+  const tab = ref<PageGroup | 'dashboards'>('resources');
   const oilfieldConfigUrl = resolveMapPublicAssetUrl(
     'oilfield-demo/page-config.json',
     import.meta.env.BASE_URL,
@@ -416,6 +428,10 @@
   }
   function current(): PageDraft {
     return { scene: props.scene, topBar: props.modelValue };
+  }
+  function openDashboardSettings() {
+    tab.value = 'dashboards';
+    emit('open-dashboards');
   }
   function download(value: unknown, filename: string) {
     const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));

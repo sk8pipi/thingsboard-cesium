@@ -47,6 +47,12 @@
         <div class="mw-editbar-mode">
           {{ editorMode === 'view' ? '查看模式' : editorMode === 'pickingPoint' ? '选点模式' : '编辑模式' }}
         </div>
+        <div
+          v-if="editorMode !== 'view' && (activeDashboardAssetId || Object.keys(assetDashboards).length)"
+          class="mw-editbar-mode"
+        >
+          {{ activeDashboardAssetId ? `${activeDashboardAssetName} · 专属仪表盘` : '默认仪表盘' }}
+        </div>
       </div>
 
       <div class="mw-editbar-right">
@@ -299,8 +305,36 @@
         :underground="undergroundActive"
         @toggle-underground="toggleUnderground"
         class="mw-page-settings-panel"
+        @open-dashboards="loadDashboardAssets"
         @close="pageSettingsVisible = false"
-      />
+      >
+        <template #dashboards>
+          <label for="map-dashboard-asset">选择要编辑的仪表盘</label>
+          <ASelect
+            id="map-dashboard-asset"
+            :value="activeDashboardAssetId"
+            :options="dashboardAssetOptions"
+            :loading="dashboardAssetsLoading"
+            show-search
+            option-filter-prop="label"
+            @select="selectDashboardCanvas(String($event))"
+          />
+          <p v-if="dashboardAssetsError" role="alert">{{ dashboardAssetsError }}</p>
+          <p v-if="dashboardScopeLoading" role="status">正在读取所选资产的设备关系…</p>
+          <p v-if="dashboardScopeError" role="alert">{{ dashboardScopeError }}</p>
+          <p>选择资产即可编辑其专属布局。通过「添加部件」配置仪表盘，完成后统一保存。</p>
+          <div v-if="oilfieldPresetView" class="mw-dashboard-preset">
+            <button class="mw-btn" type="button" :disabled="Boolean(layout.length)" @click="applyOilfieldPreset">
+              {{ oilfieldPresetView === 'all' ? '生成油田概览仪表盘' : `生成 ${oilfieldPresetView} 仪表盘` }}
+            </button>
+            <small v-if="layout.length">预设可用于空白布局。</small>
+            <small v-if="oilfieldPresetMessage" role="status">{{ oilfieldPresetMessage }}</small>
+          </div>
+          <button v-if="activeDashboardAssetId" class="mw-btn" type="button" @click="removeActiveDashboardCanvas">
+            移除专属仪表盘，恢复使用默认布局
+          </button>
+        </template>
+      </MapTopBarSettingsPanel>
 
       <div v-if="editorMode === 'pickingPoint'" class="mw-mode-banner">
         <div class="mw-mode-banner__text">{{
@@ -728,9 +762,15 @@
     type DeviceProfileRule,
   } from './services/deviceProfilePresentation';
   import { loadMapDeviceProfile } from './services/loadMapDeviceProfile';
-  import { computed, createApp, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { computed, createApp, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
   import { getAttributesByScope, getTimeseriesKeys } from '/@/api/tb/telemetry';
   import { getTenantAssetInfoList } from '/@/api/tb/asset';
+  import { findRelationListByFromAndType } from '/@/api/tb/relation';
+  import { EntityType } from '/@/enums/entityTypeEnum';
+  import { RelationTypeGroup } from '/@/enums/relationEnum';
+  import { Select as ASelect } from 'ant-design-vue';
+  import { resolveAssetDeviceIds } from './services/mapAssetPointFilterService';
+  import { buildOilfieldDashboardPreset, getKnownOilfieldWells } from './services/oilfieldDashboardPreset';
   import type * as Cesium from 'cesium';
   import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
   import { GridStack } from 'gridstack';
@@ -837,12 +877,14 @@
     DASHBOARD_MAP_WIDGET_CONFIG_KEY,
     createDefaultMapTemplateState,
     getMapBusinessPoints,
+    scopeMapDashboardRuntime,
     toMapBusinessBinding,
     createDefaultMapTopBarConfig,
     DEFAULT_MAP_TEMPLATE_VIEWPORT,
     mapTemplateAppearanceStyle,
     normalizeMapTemplateState,
     resolveMapTemplateViewportForLayout,
+    type MapDashboardCanvas,
     type MapTemplateAppearance,
     type MapTemplateScene,
     type MapTemplateState,
@@ -865,6 +907,7 @@
   type WidgetSnapshot = {
     scene: MapTemplateScene;
     layout: GridItem[];
+    assetDashboards: MapTemplateState['assetDashboards'];
     widgets: Record<string, WidgetData>;
     appearance: WidgetAppearance;
     deviceProfileStyles: DeviceProfileRules;
@@ -996,6 +1039,96 @@
 
   const layout = ref<GridItem[]>([]);
   const widgets = ref<Record<string, WidgetData>>({});
+  const activeDashboardAssetId = ref('');
+  const assetDashboards = ref<MapTemplateState['assetDashboards']>({});
+  const defaultDashboardCanvas = ref<MapDashboardCanvas>({
+    layout: [],
+    viewport: { ...DEFAULT_MAP_TEMPLATE_VIEWPORT },
+  });
+  const dashboardAssets = ref<{ label: string; value: string }[]>([]);
+  const dashboardAssetsLoading = ref(false);
+  const dashboardAssetsError = ref('');
+  const dashboardScopeDeviceIds = shallowRef<ReadonlySet<string> | null>(null);
+  const dashboardScopeLoading = ref(false);
+  const dashboardScopeError = ref('');
+  const oilfieldPresetMessage = ref('');
+  watch(
+    activeDashboardAssetId,
+    async (assetId, _, onCleanup) => {
+      let current = true;
+      onCleanup(() => {
+        current = false;
+      });
+      dashboardScopeDeviceIds.value = assetId ? new Set() : null;
+      dashboardScopeError.value = '';
+      dashboardScopeLoading.value = Boolean(assetId);
+      oilfieldPresetMessage.value = '';
+      if (!assetId) return;
+      try {
+        const result = await resolveAssetDeviceIds(assetId, (fromId) =>
+          findRelationListByFromAndType({
+            fromId,
+            fromType: EntityType.ASSET,
+            relationType: 'Contains',
+            relationTypeGroup: RelationTypeGroup.COMMON,
+          }),
+        );
+        if (current) dashboardScopeDeviceIds.value = result.deviceIds;
+      } catch {
+        if (current) dashboardScopeError.value = '资产设备关系加载失败，请重新选择该资产。';
+      } finally {
+        if (current) dashboardScopeLoading.value = false;
+      }
+    },
+    { flush: 'sync' },
+  );
+  const scopedDashboardPoints = computed(() =>
+    getMapBusinessPoints(
+      {
+        mapPoints: draftMapPoints.value,
+        excludedDeviceIds: draftExcludedDeviceIds.value,
+        excludedPointTypes: draftExcludedPointTypes.value,
+        excludedDeviceBindings: draftExcludedDeviceBindings.value,
+      },
+      dashboardScopeDeviceIds.value,
+    ),
+  );
+  const dashboardRuntimeDevices = computed(() =>
+    scopeMapDashboardRuntime(templateRuntimeDevices.value, dashboardScopeDeviceIds.value),
+  );
+  const oilfieldPresetDevices = computed(() => [
+    ...new Map(
+      scopedDashboardPoints.value
+        .filter((point) => point.entityType === 'DEVICE' && point.entityId)
+        .map((point) => {
+          const deviceId = String(point.entityId);
+          const deviceName = String(
+            templateRuntimeDevices.value[deviceId]?.entityName || point.entityName || point.name || '',
+          );
+          return [deviceId, { deviceId, deviceName }] as const;
+        }),
+    ).values(),
+  ]);
+  const oilfieldPresetView = computed(() => {
+    const wells = [...getKnownOilfieldWells(oilfieldPresetDevices.value)];
+    return activeDashboardAssetId.value ? (wells.length === 1 ? wells[0] : null) : wells.length === 2 ? 'all' : null;
+  });
+  const activeDashboardAssetName = computed(
+    () => dashboardAssets.value.find(({ value }) => value === activeDashboardAssetId.value)?.label || '所选资产',
+  );
+  const dashboardAssetOptions = computed(() => [
+    { label: '默认仪表盘（全部资产）', value: '' },
+    ...dashboardAssets.value.map((asset) => ({
+      ...asset,
+      label:
+        assetDashboards.value[asset.value] || asset.value === activeDashboardAssetId.value
+          ? `${asset.label} · 专属仪表盘`
+          : `${asset.label} · 新建专属仪表盘`,
+    })),
+    ...Object.keys(assetDashboards.value)
+      .filter((id) => !dashboardAssets.value.some(({ value }) => value === id))
+      .map((value) => ({ value, label: `${value} · 目录中不可用` })),
+  ]);
   let widgetSnapshot: WidgetSnapshot | null = null;
   const dashboardTemplate = ref<Dashboard | null>(null);
   const templateScene = ref<MapTemplateScene>(createDefaultMapTemplateState().scene);
@@ -1545,6 +1678,8 @@
     templateTopBar.value = cloneJson(normalized.topBar);
     templateViewport.value = cloneJson(normalized.viewport);
     layout.value = normalized.layout;
+    activeDashboardAssetId.value = '';
+    assetDashboards.value = cloneJson(normalized.assetDashboards);
     widgets.value = normalizeWidgetState(normalized.widgets);
     legacyPositionSnapshots.value = Object.fromEntries(
       normalized.mapPoints
@@ -1565,6 +1700,7 @@
   }
 
   function getEditorState(): MapWidgetEditorState {
+    const canvases = collectDashboardCanvases();
     return {
       ...createDefaultMapTemplateState(),
       version: 9,
@@ -1574,8 +1710,8 @@
       appearance: cloneJson(templateAppearance.value),
       deviceProfileStyles: cloneJson(effectiveProfileRules.value),
       topBar: cloneJson(templateTopBar.value),
-      viewport: cloneJson(templateViewport.value),
-      layout: cloneJson(layout.value),
+      ...cloneJson(canvases.defaultCanvas),
+      assetDashboards: cloneJson(canvases.assets),
       widgets: cloneJson(widgets.value),
       excludedDeviceIds: [...draftExcludedDeviceIds.value],
       excludedPointTypes: { ...draftExcludedPointTypes.value },
@@ -1606,6 +1742,108 @@
       ),
       sensorPopupBindings: cloneJson(draftSensorPopupBindings.value),
     };
+  }
+
+  function collectDashboardCanvases() {
+    const current = { layout: layout.value, viewport: templateViewport.value };
+    const assetId = activeDashboardAssetId.value;
+    return assetId
+      ? { defaultCanvas: defaultDashboardCanvas.value, assets: { ...assetDashboards.value, [assetId]: current } }
+      : { defaultCanvas: current, assets: assetDashboards.value };
+  }
+
+  async function loadDashboardAssets() {
+    if (dashboardAssetsLoading.value) return;
+    dashboardAssetsLoading.value = true;
+    dashboardAssetsError.value = '';
+    try {
+      const options: typeof dashboardAssets.value = [];
+      let page = 0;
+      let hasNext = true;
+      while (hasNext && !editorDisposed) {
+        const result = await getTenantAssetInfoList({ page, pageSize: 100, sortProperty: 'name', sortOrder: 'ASC' });
+        options.push(...(result.data || []).map((asset) => ({ label: asset.name || asset.id.id, value: asset.id.id })));
+        hasNext = result.hasNext;
+        page += 1;
+      }
+      if (!editorDisposed) dashboardAssets.value = options;
+    } catch {
+      dashboardAssetsError.value = '资产目录加载失败，请关闭页面设置后重试。';
+    } finally {
+      dashboardAssetsLoading.value = false;
+    }
+  }
+
+  function selectDashboardCanvas(assetId: string) {
+    if (editorMode.value !== 'editing' || isSavingEdit.value || activeDashboardAssetId.value === assetId) return;
+    if (
+      assetId &&
+      !Object.hasOwn(assetDashboards.value, assetId) &&
+      !dashboardAssets.value.some(({ value }) => value === assetId)
+    )
+      return;
+    const { defaultCanvas, assets } = collectDashboardCanvases();
+    defaultDashboardCanvas.value = cloneJson(defaultCanvas);
+    assetDashboards.value = cloneJson(assets);
+    activeDashboardAssetId.value = assetId;
+    const canvas = assetId
+      ? assetDashboards.value[assetId] || { layout: [], viewport: defaultDashboardCanvas.value.viewport }
+      : defaultDashboardCanvas.value;
+    layout.value = cloneJson(canvas.layout);
+    templateViewport.value = cloneJson(canvas.viewport);
+    selectedWidgetId.value = '';
+    renderGrid();
+  }
+
+  function removeActiveDashboardCanvas() {
+    const assetId = activeDashboardAssetId.value;
+    const removedLayout = layout.value;
+    selectDashboardCanvas('');
+    if (!assetId || activeDashboardAssetId.value) return;
+    delete assetDashboards.value[assetId];
+    removedLayout.forEach((item) => deleteUnusedDashboardWidget(item.i));
+  }
+
+  function deleteUnusedDashboardWidget(widgetId: string) {
+    const { defaultCanvas, assets } = collectDashboardCanvases();
+    if ([defaultCanvas, ...Object.values(assets)].some((canvas) => canvas.layout.some((item) => item.i === widgetId))) {
+      return;
+    }
+    delete widgets.value[widgetId];
+  }
+
+  function applyOilfieldPreset() {
+    const view = oilfieldPresetView.value;
+    if (!view || layout.value.length || editorMode.value !== 'editing' || isSavingEdit.value) return;
+    const preset = buildOilfieldDashboardPreset(view, oilfieldPresetDevices.value);
+    if (!preset.widgets.length) {
+      oilfieldPresetMessage.value = '未找到可用于预设的设备。请核对设备名称与资产关系。';
+      return;
+    }
+    const nextLayout: GridItem[] = [];
+    const nextWidgets: Record<string, WidgetData> = {};
+    for (const entry of preset.widgets) {
+      const id = `mw_${Date.now()}_oilfield_${nextLayout.length}`;
+      const widget = createWidgetInstance(entry.key, { id, title: entry.title, config: entry.config });
+      if (!widget) {
+        oilfieldPresetMessage.value = '无法加载预设部件，请重新打开编辑页后重试。';
+        return;
+      }
+      nextLayout.push({ i: id, ...entry.placement });
+      nextWidgets[id] = { ...widget, type: entry.key } as WidgetData;
+    }
+    Object.assign(widgets.value, nextWidgets);
+    layout.value = nextLayout;
+    templateViewport.value = {
+      ...templateViewport.value,
+      columns: 12,
+      rows: Math.max(12, ...nextLayout.map(({ y, h }) => y + h)),
+      mode: 'fixed',
+    };
+    oilfieldPresetMessage.value = preset.missing.length
+      ? `已生成 ${nextLayout.length} 个部件。以下设备未找到唯一匹配，已跳过：${preset.missing.join('、')}`
+      : `已生成 ${nextLayout.length} 个部件。核对后保存大屏。`;
+    renderGrid();
   }
 
   function loadWidgetsFromLocal() {
@@ -1772,9 +2010,9 @@
   }
 
   async function mountWidget(id: string, key: LocalWidgetKey) {
+    const mountEl = gridEl.value?.querySelector<HTMLElement>(`#mw-mount-${CSS.escape(id)}`);
     await nextTick();
-    const mountEl = document.getElementById(`mw-mount-${id}`);
-    if (!mountEl) return;
+    if (!mountEl?.isConnected) return;
 
     unmountWidget(id);
 
@@ -1794,13 +2032,8 @@
           context: {
             host: 'editor',
             readonly: editorMode.value === 'view',
-            runtimeDevices: templateRuntimeDevices.value,
-            templatePoints: getMapBusinessPoints({
-              mapPoints: draftMapPoints.value,
-              excludedDeviceIds: draftExcludedDeviceIds.value,
-              excludedPointTypes: draftExcludedPointTypes.value,
-              excludedDeviceBindings: draftExcludedDeviceBindings.value,
-            }),
+            runtimeDevices: dashboardRuntimeDevices.value,
+            templatePoints: scopedDashboardPoints.value,
             emit: (event: string, payload?: unknown) => {
               if (event === 'alarm-focus') onAlarmFocus(payload as AlarmFocusPayload);
             },
@@ -1830,8 +2063,10 @@
   function renderGrid() {
     if (!grid) return;
 
+    applyingScreenMetrics = true;
     unmountAllWidgets();
     grid.removeAll(true);
+    applyScreenMetrics();
 
     layout.value.forEach((item) => {
       const widget = widgets.value[item.i];
@@ -1891,8 +2126,8 @@
       grid.removeWidget(itemEl, true);
     }
 
-    delete widgets.value[id];
     layout.value = layout.value.filter((item) => item.i !== id);
+    deleteUnusedDashboardWidget(id);
     selectedWidgetId.value = selectedWidgetId.value === id ? '' : selectedWidgetId.value;
     syncLayoutFromGrid();
   }
@@ -2371,13 +2606,14 @@
     if (!grid) return;
     if (!canEditTemplate.value) return;
 
+    const canvases = collectDashboardCanvases();
     widgetSnapshot = {
-      layout: cloneJson(layout.value),
+      ...cloneJson(canvases.defaultCanvas),
+      assetDashboards: cloneJson(canvases.assets),
       widgets: cloneJson(widgets.value),
       appearance: cloneJson(templateAppearance.value),
       deviceProfileStyles: cloneJson(effectiveProfileRules.value),
       topBar: cloneJson(templateTopBar.value),
-      viewport: cloneJson(templateViewport.value),
       scene: cloneJson(templateScene.value),
     };
     draftMapPoints.value = cloneJson(originalMapPoints.value);
@@ -2880,6 +3116,8 @@
   function restoreWidgetSnapshot() {
     if (!widgetSnapshot) return;
     layout.value = cloneJson(widgetSnapshot.layout);
+    activeDashboardAssetId.value = '';
+    assetDashboards.value = cloneJson(widgetSnapshot.assetDashboards);
     widgets.value = cloneJson(widgetSnapshot.widgets);
     templateAppearance.value = cloneJson(widgetSnapshot.appearance);
     templateDeviceProfileStyles.value = cloneJson(widgetSnapshot.deviceProfileStyles);
@@ -2933,6 +3171,7 @@
     restoredPositionReads.clear();
     widgetSnapshot = {
       layout: cloneJson(state.layout),
+      assetDashboards: cloneJson(state.assetDashboards || {}),
       widgets: cloneJson(state.widgets),
       appearance: cloneJson(state.appearance),
       deviceProfileStyles: cloneJson(state.deviceProfileStyles),
@@ -3536,6 +3775,13 @@
     bottom: 12px;
     z-index: 33;
     max-height: calc(100% - var(--map-top-bar-offset, 0px) - 24px);
+  }
+
+  .mw-dashboard-preset {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
   }
 
   .mw-btn {

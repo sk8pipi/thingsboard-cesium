@@ -45,7 +45,7 @@
   import type { AlarmFocusPayload } from '../dashboard/runtime/widgets/alarm/focus';
   import type { MapTemplateRuntimeDevices } from './services/mapTemplateRuntimeService';
   import type { MapPoint } from './types/mapPointTypes';
-  import { getMapBusinessPoints, type MapTemplateState } from './mapTemplateConfig';
+  import { getMapBusinessPoints, scopeMapDashboardRuntime, type MapTemplateState } from './mapTemplateConfig';
   import { calculateGridStackCellHeight, mapScreenCanvasStyle, type MapScreenMetrics } from './mapScreenResponsive';
   import {
     moveMapWidgetToFullscreen,
@@ -71,6 +71,7 @@
     storageKey: string;
     data?: WidgetLayerData | null;
     runtimeDevices?: MapTemplateRuntimeDevices | null;
+    scopeDeviceIds?: ReadonlySet<string> | null;
     runtime?: DatasourceRuntime;
     screenMetrics?: MapScreenMetrics;
   }>();
@@ -105,6 +106,8 @@
   const mountedApps = new Map<string, ReturnType<typeof createApp>>();
   const ownedDatasourceRuntime = props.runtime ? null : createDatasourceRuntime();
   const datasourceRuntime = props.runtime || ownedDatasourceRuntime!;
+  const scopedRuntimeDevices = computed(() => scopeMapDashboardRuntime(props.runtimeDevices, props.scopeDeviceIds));
+  const scopedTemplatePoints = computed(() => getMapBusinessPoints(props.data, props.scopeDeviceIds));
 
   let renderPatched = false;
   function patchGridstackRenderOnce() {
@@ -299,8 +302,7 @@
     Array.from(mountedApps.keys()).forEach(unmountWidget);
   }
 
-  async function mountWidget(id: string, widget: WidgetData) {
-    await nextTick();
+  function mountWidget(id: string, widget: WidgetData) {
     const mountEl = gridEl.value?.querySelector<HTMLElement>(`#mw-mount-${CSS.escape(id)}`);
     if (!mountEl) return;
 
@@ -314,8 +316,8 @@
           context: {
             host: 'dashboard',
             readonly: true,
-            runtimeDevices: props.runtimeDevices,
-            templatePoints: getMapBusinessPoints(props.data),
+            runtimeDevices: scopedRuntimeDevices.value,
+            templatePoints: scopedTemplatePoints.value,
             emit: (event: string, payload?: unknown) => {
               if (event === 'alarm-focus') emit('alarm-focus', payload as AlarmFocusPayload);
             },
@@ -327,7 +329,7 @@
     mountedApps.set(id, app);
   }
 
-  async function render() {
+  function render() {
     if (!grid) return;
 
     const { layout, widgets } = loadData();
@@ -335,6 +337,7 @@
     exitWidgetFullscreen({ restoreFocus: false });
     unmountAll();
     grid.removeAll(true);
+    applyScreenMetrics();
 
     for (const it of layout) {
       const w = widgets[it.i];
@@ -349,7 +352,7 @@
         content: widgetHtml(it.i, w),
       } as any);
 
-      await mountWidget(it.i, w);
+      mountWidget(it.i, w);
     }
 
     grid.setStatic(true);
@@ -385,7 +388,7 @@
     window.addEventListener('storage', onStorage);
     datasourceRuntime.connect();
     applyScreenMetrics();
-    await render();
+    render();
   });
 
   watch(
@@ -406,7 +409,7 @@
     () => props.storageKey,
     async () => {
       await nextTick();
-      await render();
+      render();
     },
   );
 
@@ -414,7 +417,7 @@
     () => JSON.stringify([props.data?.layout || [], props.data?.widgets || {}]),
     async () => {
       await nextTick();
-      await render();
+      render();
     },
   );
 
