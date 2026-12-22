@@ -38,7 +38,7 @@ export class CesiumUndergroundView {
   private surface?: ReturnType<typeof snapshotSurface>;
   private wells = new CustomDataSource('underground-wells');
   private boreAxes = new CustomDataSource('oilfield-bore-axes');
-  private boreAxesTileset?: Cesium3DTileset;
+  private boreAxesTilesets: readonly Cesium3DTileset[] = [];
   private wellKey = '';
   private wellBounds: BoundingSphere[] = [];
   private focusKey = '';
@@ -49,31 +49,39 @@ export class CesiumUndergroundView {
     void viewer.dataSources.add(this.boreAxes);
   }
 
-  updateOilfieldAxes(tileset: Cesium3DTileset | undefined, picking: boolean) {
-    this.boreAxes.show = Boolean(tileset) && !picking;
-    if (this.boreAxesTileset === tileset) return;
-    this.boreAxesTileset = tileset;
+  updateOilfieldAxes(tilesets: readonly Cesium3DTileset[], picking: boolean) {
+    this.boreAxes.show = tilesets.length > 0 && !picking;
+    if (
+      tilesets.length === this.boreAxesTilesets.length &&
+      tilesets.every((item, i) => item === this.boreAxesTilesets[i])
+    )
+      return;
+    this.boreAxesTilesets = tilesets;
     this.boreAxes.entities.removeAll();
 
-    const axes = tileset?.extras?.oilfieldBoreAxes;
-    if (!tileset || !Array.isArray(axes)) return;
-    for (const axis of axes) {
-      const well = axis?.well;
-      const packed = axis?.positions;
-      if (well !== 'INJ-01' && well !== 'PROD-01') continue;
-      if (!Array.isArray(packed) || packed.length < 6 || packed.length % 3 || !packed.every(Number.isFinite)) continue;
-      const positions = Cartesian3.unpackArray(packed).map((position) =>
-        Matrix4.multiplyByPoint(tileset.modelMatrix, position, position),
-      );
-      this.boreAxes.entities.add({
-        name: `${well} 井轨迹`,
-        polyline: {
-          positions,
-          arcType: ArcType.NONE,
-          width: well === 'PROD-01' ? 8 : 5,
-          material: Color.fromCssColorString(well === 'PROD-01' ? '#ffeb3b' : '#88d5ef').withAlpha(0.92),
-        },
-      });
+    for (const tileset of tilesets) {
+      const axes = tileset.extras?.oilfieldBoreAxes;
+      if (!Array.isArray(axes)) continue;
+      for (const axis of axes) {
+        const well = axis?.well;
+        const packed = axis?.positions;
+        if (typeof well !== 'string' || !/^(INJ|PROD)-\d+$/.test(well)) continue;
+        if (!Array.isArray(packed) || packed.length < 6 || packed.length % 3 || !packed.every(Number.isFinite))
+          continue;
+        const positions = Cartesian3.unpackArray(packed).map((position) =>
+          Matrix4.multiplyByPoint(tileset.modelMatrix, position, position),
+        );
+        const production = well.startsWith('PROD-');
+        this.boreAxes.entities.add({
+          name: `${well} 井轨迹`,
+          polyline: {
+            positions,
+            arcType: ArcType.NONE,
+            width: production ? 8 : 5,
+            material: Color.fromCssColorString(production ? '#ffeb3b' : '#88d5ef').withAlpha(0.92),
+          },
+        });
+      }
     }
   }
 

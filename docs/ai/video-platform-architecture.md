@@ -735,6 +735,10 @@ Compose 已声明 WVP 依赖 Redis healthy；手动 docker start/restart 或容�
 
 2026-10-07再次现场确认Docker自动恢复时WVP初始化因RedisLoadingException失败，容器Up并不意味着API可达。管理脚本start/restart的API等待失败后，仅当本Compose项目Redis健康状态为healthy时重启polaris-wvp一次并再次等待；成功路径不重启，Redis未就绪或Docker查询失败时不恢复，重试仍失败则明确退出。validate保持只读，不自动重启。该处理修复一键启动保留既有失败容器的问题，不改变依赖/凭证/网络/schema；Docker自身自动恢复仍需通过启动脚本完成健康检查，不能宣称仅启动Desktop就一定恢复API。回退管理脚本即可撤销单次恢复行为，数据不变。验收包括ready无操作、Redis健康保护、只重启WVP、一次重试截止及真实目录恢复。
 
+### 15.5 本地三油田演示
+
+用户批准使用独立 `oilfield-demo` Compose 管理设备模拟和两路带编号的 FFmpeg 片段，沿用已存在的油田 Gateway `oilfield-demo-gw-01` 及 MediaMTX、WVP、ZLMediaKit 和 Video API。二、三号油田分别使用 `live/oilfield-02-camera-01`、`live/oilfield-03-camera-01`。WVP 增量登记专用源，租户管理员通过既有监控管理 API 解码预览并仅为新增设备首次绑定。原流和绑定沿用现有配置。媒体状态继续由实际媒体服务维护，模拟器上报设备心跳和遥测。首次初始化从实际租户复制油田资产关系，普通启停只管理演示进程，不执行批量创建或使用租户管理员会话。验收和回退见油田演示目录。
+
 ## 16. 迁移计划
 
 ### 阶段 A：稳定当前链路

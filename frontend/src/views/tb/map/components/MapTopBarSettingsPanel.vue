@@ -50,6 +50,7 @@
     </section>
     <section v-if="tab === 'resources'" class="map-top-bar-settings__section">
       <a :href="oilfieldConfigUrl" download="油田场景配置.json">下载油田场景配置</a>
+      <a :href="oilfieldExpansionUrl" download="油田扩展示例.json">下载二号、三号油田追加配置</a>
       <p v-if="!resourceModels.length">此大屏当前仅显示地球。</p>
       <article v-for="entry in resourceModels" :key="entry.id" class="resource-row">
         <strong>{{ entry.name }}</strong>
@@ -382,6 +383,11 @@
   const tab = ref<PageGroup | 'dashboards'>('resources');
   const oilfieldConfigUrl = resolveMapPublicAssetUrl(
     'oilfield-demo/page-config.json',
+    import.meta.env.BASE_URL,
+    window.location.origin,
+  );
+  const oilfieldExpansionUrl = resolveMapPublicAssetUrl(
+    'oilfield-expansion.json',
     import.meta.env.BASE_URL,
     window.location.origin,
   );

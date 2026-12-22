@@ -34,23 +34,29 @@ const production: readonly Metric[] = [
   ['井场视频监控', 'cctv', '', 0, 'value'],
 ];
 
-type Well = 'INJ-01' | 'PROD-01';
+type Well = `INJ-${number}` | `PROD-${number}`;
 export type OilfieldDashboardView = Well | 'all';
 
 export function getKnownOilfieldWells(devices: readonly MapTemplateDeviceRef[]): Set<Well> {
-  return new Set(
-    (['INJ-01', 'PROD-01'] as const).filter((well) =>
-      devices.some(({ deviceName }) => deviceName.startsWith(well + ' · ')),
-    ),
-  );
+  const wells = new Set<Well>();
+  for (const { deviceName } of devices) {
+    const match = /^(INJ|PROD)-(\d+) · (.+)$/.exec(deviceName);
+    if (!match) continue;
+    const metrics = match[1] === 'INJ' ? injection : production;
+    if (metrics.some(([name]) => name === match[3])) wells.add(`${match[1]}-${match[2]}` as Well);
+  }
+  return wells;
 }
 
 export function buildOilfieldDashboardPreset(view: OilfieldDashboardView, devices: readonly MapTemplateDeviceRef[]) {
   const widgets: { placement: Omit<GridItem, 'i'>; key: string; title: string; config: TbWidgetConfig }[] = [];
   const missing: string[] = [];
-  const wells = view === 'all' ? (['INJ-01', 'PROD-01'] as const) : [view];
-  for (const well of wells) {
-    const metrics = well === 'INJ-01' ? injection : production;
+  const wells = view === 'all' ? [...getKnownOilfieldWells(devices)] : [view];
+  wells.sort(
+    (a, b) => a.split('-')[1].localeCompare(b.split('-')[1], undefined, { numeric: true }) || a.localeCompare(b),
+  );
+  for (const [wellIndex, well] of wells.entries()) {
+    const metrics = well.startsWith('INJ-') ? injection : production;
     const selected = view === 'all' ? metrics.slice(0, 3) : metrics;
     const split = Math.ceil(selected.length / 2);
     selected.forEach(([name, telemetryKey, units, decimals, family, max], index) => {
@@ -61,8 +67,8 @@ export function buildOilfieldDashboardPreset(view: OilfieldDashboardView, device
         return;
       }
       const title = view === 'all' ? `${well} ${name}` : name;
-      const rightSide = view === 'all' ? well === 'PROD-01' : index >= split;
-      const row = view === 'all' ? index : index % split;
+      const rightSide = view === 'all' ? wellIndex % 2 === 1 : index >= split;
+      const row = view === 'all' ? Math.floor(wellIndex / 2) * 3 + index : index % split;
       widgets.push({
         key: `native_${family}`,
         title,

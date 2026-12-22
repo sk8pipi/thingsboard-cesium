@@ -1,0 +1,815 @@
+{
+  "gateway": "oilfield-demo-gw-01",
+  "devices": [
+    {
+      "name": "INJ-01 · 井口压力变送器",
+      "profile": "default",
+      "telemetryKey": "wellheadPressure",
+      "field": 1,
+      "well": "INJ-01",
+      "layer": "surface",
+      "md": 0,
+      "unit": "MPa",
+      "limits": [
+        10,
+        14
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "INJ-01 · 井口流量计",
+      "profile": "default",
+      "telemetryKey": "injFlowRate",
+      "field": 1,
+      "well": "INJ-01",
+      "layer": "surface",
+      "md": 0,
+      "unit": "m³/h",
+      "limits": [
+        7,
+        10
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "INJ-01 · 封隔器",
+      "profile": "default",
+      "telemetryKey": "packer",
+      "field": 1,
+      "well": "INJ-01",
+      "layer": "underground",
+      "md": 2600,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "INJ-01 · 配水器",
+      "profile": "default",
+      "telemetryKey": "distributor",
+      "field": 1,
+      "well": "INJ-01",
+      "layer": "underground",
+      "md": 2800,
+      "unit": "m³/h",
+      "limits": [
+        6,
+        9
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "INJ-01 · 井下压力计",
+      "profile": "default",
+      "telemetryKey": "downholePressure",
+      "field": 1,
+      "well": "INJ-01",
+      "layer": "underground",
+      "md": 3000,
+      "unit": "MPa",
+      "limits": [
+        28,
+        34
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "INJ-01 · 井下温度计",
+      "profile": "default",
+      "telemetryKey": "downholeTemp",
+      "field": 1,
+      "well": "INJ-01",
+      "layer": "underground",
+      "md": 3000,
+      "unit": "°C",
+      "limits": [
+        150,
+        175
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-01 · 井口压力变送器",
+      "profile": "default",
+      "telemetryKey": "tubingPressure",
+      "field": 1,
+      "well": "PROD-01",
+      "layer": "surface",
+      "md": 0,
+      "unit": "MPa",
+      "limits": [
+        2,
+        4
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "PROD-01 · 电潜泵",
+      "profile": "default",
+      "telemetryKey": "pump",
+      "field": 1,
+      "well": "PROD-01",
+      "layer": "underground",
+      "md": 1500,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "PROD-01 · 动液面监测",
+      "profile": "default",
+      "telemetryKey": "fluidLevel",
+      "field": 1,
+      "well": "PROD-01",
+      "layer": "underground",
+      "md": 1200,
+      "unit": "m",
+      "limits": [
+        700,
+        1000
+      ],
+      "decimals": 0
+    },
+    {
+      "name": "PROD-01 · 井下压力计",
+      "profile": "default",
+      "telemetryKey": "downholePressure",
+      "field": 1,
+      "well": "PROD-01",
+      "layer": "underground",
+      "md": 2700,
+      "unit": "MPa",
+      "limits": [
+        25,
+        32
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "PROD-01 · 井下温度计",
+      "profile": "default",
+      "telemetryKey": "downholeTemp",
+      "field": 1,
+      "well": "PROD-01",
+      "layer": "underground",
+      "md": 2700,
+      "unit": "°C",
+      "limits": [
+        140,
+        170
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-01 · 含水率监测",
+      "profile": "default",
+      "telemetryKey": "waterCut",
+      "field": 1,
+      "well": "PROD-01",
+      "layer": "underground",
+      "md": 2700,
+      "unit": "%",
+      "limits": [
+        65,
+        95
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-01 · 井口温度变送器",
+      "profile": "default",
+      "telemetryKey": "wellheadTemp",
+      "field": 1,
+      "well": "PROD-01",
+      "layer": "surface",
+      "md": 0,
+      "unit": "°C",
+      "limits": [
+        35,
+        48
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-01 · 抽油机运行状态",
+      "profile": "default",
+      "telemetryKey": "pumpRunning",
+      "field": 1,
+      "well": "PROD-01",
+      "layer": "surface",
+      "md": 0,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "PROD-01 · 分离器压力变送器",
+      "profile": "default",
+      "telemetryKey": "sepPressure",
+      "field": 1,
+      "well": "PROD-01",
+      "layer": "surface",
+      "md": 0,
+      "unit": "MPa",
+      "limits": [
+        0.8,
+        1.5
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "PROD-01 · 分离器液位",
+      "profile": "default",
+      "telemetryKey": "sepLevel",
+      "field": 1,
+      "well": "PROD-01",
+      "layer": "surface",
+      "md": 0,
+      "unit": "%",
+      "limits": [
+        40,
+        70
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-01 · 储油罐液位",
+      "profile": "default",
+      "telemetryKey": "tankLevel",
+      "field": 1,
+      "well": "PROD-01",
+      "layer": "surface",
+      "md": 0,
+      "unit": "%",
+      "limits": [
+        50,
+        85
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-01 · 配电变压器",
+      "profile": "default",
+      "telemetryKey": "transformer",
+      "field": 1,
+      "well": "PROD-01",
+      "layer": "surface",
+      "md": 0,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "PROD-01 · 井场视频监控",
+      "profile": "monitor",
+      "telemetryKey": "cctv",
+      "field": 1,
+      "well": "PROD-01",
+      "layer": "surface",
+      "md": 0,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "INJ-02 · 井口压力变送器",
+      "profile": "default",
+      "telemetryKey": "wellheadPressure",
+      "field": 2,
+      "well": "INJ-02",
+      "layer": "surface",
+      "md": 0,
+      "unit": "MPa",
+      "limits": [
+        10,
+        14
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "INJ-02 · 井口流量计",
+      "profile": "default",
+      "telemetryKey": "injFlowRate",
+      "field": 2,
+      "well": "INJ-02",
+      "layer": "surface",
+      "md": 0,
+      "unit": "m³/h",
+      "limits": [
+        7,
+        10
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "INJ-02 · 封隔器",
+      "profile": "default",
+      "telemetryKey": "packer",
+      "field": 2,
+      "well": "INJ-02",
+      "layer": "underground",
+      "md": 2600,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "INJ-02 · 配水器",
+      "profile": "default",
+      "telemetryKey": "distributor",
+      "field": 2,
+      "well": "INJ-02",
+      "layer": "underground",
+      "md": 2800,
+      "unit": "m³/h",
+      "limits": [
+        6,
+        9
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "INJ-02 · 井下压力计",
+      "profile": "default",
+      "telemetryKey": "downholePressure",
+      "field": 2,
+      "well": "INJ-02",
+      "layer": "underground",
+      "md": 3000,
+      "unit": "MPa",
+      "limits": [
+        28,
+        34
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "INJ-02 · 井下温度计",
+      "profile": "default",
+      "telemetryKey": "downholeTemp",
+      "field": 2,
+      "well": "INJ-02",
+      "layer": "underground",
+      "md": 3000,
+      "unit": "°C",
+      "limits": [
+        150,
+        175
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-02 · 井口压力变送器",
+      "profile": "default",
+      "telemetryKey": "tubingPressure",
+      "field": 2,
+      "well": "PROD-02",
+      "layer": "surface",
+      "md": 0,
+      "unit": "MPa",
+      "limits": [
+        2,
+        4
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "PROD-02 · 电潜泵",
+      "profile": "default",
+      "telemetryKey": "pump",
+      "field": 2,
+      "well": "PROD-02",
+      "layer": "underground",
+      "md": 1500,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "PROD-02 · 动液面监测",
+      "profile": "default",
+      "telemetryKey": "fluidLevel",
+      "field": 2,
+      "well": "PROD-02",
+      "layer": "underground",
+      "md": 1200,
+      "unit": "m",
+      "limits": [
+        700,
+        1000
+      ],
+      "decimals": 0
+    },
+    {
+      "name": "PROD-02 · 井下压力计",
+      "profile": "default",
+      "telemetryKey": "downholePressure",
+      "field": 2,
+      "well": "PROD-02",
+      "layer": "underground",
+      "md": 2700,
+      "unit": "MPa",
+      "limits": [
+        25,
+        32
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "PROD-02 · 井下温度计",
+      "profile": "default",
+      "telemetryKey": "downholeTemp",
+      "field": 2,
+      "well": "PROD-02",
+      "layer": "underground",
+      "md": 2700,
+      "unit": "°C",
+      "limits": [
+        140,
+        170
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-02 · 含水率监测",
+      "profile": "default",
+      "telemetryKey": "waterCut",
+      "field": 2,
+      "well": "PROD-02",
+      "layer": "underground",
+      "md": 2700,
+      "unit": "%",
+      "limits": [
+        65,
+        95
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-02 · 井口温度变送器",
+      "profile": "default",
+      "telemetryKey": "wellheadTemp",
+      "field": 2,
+      "well": "PROD-02",
+      "layer": "surface",
+      "md": 0,
+      "unit": "°C",
+      "limits": [
+        35,
+        48
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-02 · 抽油机运行状态",
+      "profile": "default",
+      "telemetryKey": "pumpRunning",
+      "field": 2,
+      "well": "PROD-02",
+      "layer": "surface",
+      "md": 0,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "PROD-02 · 分离器压力变送器",
+      "profile": "default",
+      "telemetryKey": "sepPressure",
+      "field": 2,
+      "well": "PROD-02",
+      "layer": "surface",
+      "md": 0,
+      "unit": "MPa",
+      "limits": [
+        0.8,
+        1.5
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "PROD-02 · 分离器液位",
+      "profile": "default",
+      "telemetryKey": "sepLevel",
+      "field": 2,
+      "well": "PROD-02",
+      "layer": "surface",
+      "md": 0,
+      "unit": "%",
+      "limits": [
+        40,
+        70
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-02 · 储油罐液位",
+      "profile": "default",
+      "telemetryKey": "tankLevel",
+      "field": 2,
+      "well": "PROD-02",
+      "layer": "surface",
+      "md": 0,
+      "unit": "%",
+      "limits": [
+        50,
+        85
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-02 · 配电变压器",
+      "profile": "default",
+      "telemetryKey": "transformer",
+      "field": 2,
+      "well": "PROD-02",
+      "layer": "surface",
+      "md": 0,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "PROD-02 · 井场视频监控",
+      "profile": "monitor",
+      "telemetryKey": "cctv",
+      "field": 2,
+      "well": "PROD-02",
+      "layer": "surface",
+      "md": 0,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "INJ-03 · 井口压力变送器",
+      "profile": "default",
+      "telemetryKey": "wellheadPressure",
+      "field": 3,
+      "well": "INJ-03",
+      "layer": "surface",
+      "md": 0,
+      "unit": "MPa",
+      "limits": [
+        10,
+        14
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "INJ-03 · 井口流量计",
+      "profile": "default",
+      "telemetryKey": "injFlowRate",
+      "field": 3,
+      "well": "INJ-03",
+      "layer": "surface",
+      "md": 0,
+      "unit": "m³/h",
+      "limits": [
+        7,
+        10
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "INJ-03 · 封隔器",
+      "profile": "default",
+      "telemetryKey": "packer",
+      "field": 3,
+      "well": "INJ-03",
+      "layer": "underground",
+      "md": 2600,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "INJ-03 · 配水器",
+      "profile": "default",
+      "telemetryKey": "distributor",
+      "field": 3,
+      "well": "INJ-03",
+      "layer": "underground",
+      "md": 2800,
+      "unit": "m³/h",
+      "limits": [
+        6,
+        9
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "INJ-03 · 井下压力计",
+      "profile": "default",
+      "telemetryKey": "downholePressure",
+      "field": 3,
+      "well": "INJ-03",
+      "layer": "underground",
+      "md": 3000,
+      "unit": "MPa",
+      "limits": [
+        28,
+        34
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "INJ-03 · 井下温度计",
+      "profile": "default",
+      "telemetryKey": "downholeTemp",
+      "field": 3,
+      "well": "INJ-03",
+      "layer": "underground",
+      "md": 3000,
+      "unit": "°C",
+      "limits": [
+        150,
+        175
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-03 · 井口压力变送器",
+      "profile": "default",
+      "telemetryKey": "tubingPressure",
+      "field": 3,
+      "well": "PROD-03",
+      "layer": "surface",
+      "md": 0,
+      "unit": "MPa",
+      "limits": [
+        2,
+        4
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "PROD-03 · 电潜泵",
+      "profile": "default",
+      "telemetryKey": "pump",
+      "field": 3,
+      "well": "PROD-03",
+      "layer": "underground",
+      "md": 1500,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "PROD-03 · 动液面监测",
+      "profile": "default",
+      "telemetryKey": "fluidLevel",
+      "field": 3,
+      "well": "PROD-03",
+      "layer": "underground",
+      "md": 1200,
+      "unit": "m",
+      "limits": [
+        700,
+        1000
+      ],
+      "decimals": 0
+    },
+    {
+      "name": "PROD-03 · 井下压力计",
+      "profile": "default",
+      "telemetryKey": "downholePressure",
+      "field": 3,
+      "well": "PROD-03",
+      "layer": "underground",
+      "md": 2700,
+      "unit": "MPa",
+      "limits": [
+        25,
+        32
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "PROD-03 · 井下温度计",
+      "profile": "default",
+      "telemetryKey": "downholeTemp",
+      "field": 3,
+      "well": "PROD-03",
+      "layer": "underground",
+      "md": 2700,
+      "unit": "°C",
+      "limits": [
+        140,
+        170
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-03 · 含水率监测",
+      "profile": "default",
+      "telemetryKey": "waterCut",
+      "field": 3,
+      "well": "PROD-03",
+      "layer": "underground",
+      "md": 2700,
+      "unit": "%",
+      "limits": [
+        65,
+        95
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-03 · 井口温度变送器",
+      "profile": "default",
+      "telemetryKey": "wellheadTemp",
+      "field": 3,
+      "well": "PROD-03",
+      "layer": "surface",
+      "md": 0,
+      "unit": "°C",
+      "limits": [
+        35,
+        48
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-03 · 抽油机运行状态",
+      "profile": "default",
+      "telemetryKey": "pumpRunning",
+      "field": 3,
+      "well": "PROD-03",
+      "layer": "surface",
+      "md": 0,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "PROD-03 · 分离器压力变送器",
+      "profile": "default",
+      "telemetryKey": "sepPressure",
+      "field": 3,
+      "well": "PROD-03",
+      "layer": "surface",
+      "md": 0,
+      "unit": "MPa",
+      "limits": [
+        0.8,
+        1.5
+      ],
+      "decimals": 2
+    },
+    {
+      "name": "PROD-03 · 分离器液位",
+      "profile": "default",
+      "telemetryKey": "sepLevel",
+      "field": 3,
+      "well": "PROD-03",
+      "layer": "surface",
+      "md": 0,
+      "unit": "%",
+      "limits": [
+        40,
+        70
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-03 · 储油罐液位",
+      "profile": "default",
+      "telemetryKey": "tankLevel",
+      "field": 3,
+      "well": "PROD-03",
+      "layer": "surface",
+      "md": 0,
+      "unit": "%",
+      "limits": [
+        50,
+        85
+      ],
+      "decimals": 1
+    },
+    {
+      "name": "PROD-03 · 配电变压器",
+      "profile": "default",
+      "telemetryKey": "transformer",
+      "field": 3,
+      "well": "PROD-03",
+      "layer": "surface",
+      "md": 0,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    },
+    {
+      "name": "PROD-03 · 井场视频监控",
+      "profile": "monitor",
+      "telemetryKey": "cctv",
+      "field": 3,
+      "well": "PROD-03",
+      "layer": "surface",
+      "md": 0,
+      "unit": "",
+      "limits": null,
+      "decimals": 0
+    }
+  ]
+}

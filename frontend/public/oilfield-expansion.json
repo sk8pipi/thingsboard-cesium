@@ -1,0 +1,46 @@
+{
+  "format": "thingsboard-cesium-page",
+  "version": 1,
+  "resources": {
+    "mode": "add",
+    "globeOnly": false,
+    "models": [
+      {
+        "id": "oilfield-02-surface",
+        "name": "二号油田地上设备",
+        "type": "3d-tiles",
+        "source": "url",
+        "url": "./oilfield-02/surface/tileset.json",
+        "positioning": "tileset",
+        "layer": "surface"
+      },
+      {
+        "id": "oilfield-02-underground",
+        "name": "二号油田地下井身",
+        "type": "3d-tiles",
+        "source": "url",
+        "url": "./oilfield-02/underground/tileset.json",
+        "positioning": "tileset",
+        "layer": "underground"
+      },
+      {
+        "id": "oilfield-03-surface",
+        "name": "三号油田地上设备",
+        "type": "3d-tiles",
+        "source": "url",
+        "url": "./oilfield-03/surface/tileset.json",
+        "positioning": "tileset",
+        "layer": "surface"
+      },
+      {
+        "id": "oilfield-03-underground",
+        "name": "三号油田地下井身",
+        "type": "3d-tiles",
+        "source": "url",
+        "url": "./oilfield-03/underground/tileset.json",
+        "positioning": "tileset",
+        "layer": "underground"
+      }
+    ]
+  }
+}

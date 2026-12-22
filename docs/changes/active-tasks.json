@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-06",
+  "updatedAt": "2026-12-11",
   "tasks": [
     {
       "taskId": "tb43-full-migration-audit",
@@ -24,9 +24,28 @@
       "owner": "主 Agent",
       "taskDirectory": "docs/changes/map-underground-view",
       "worktree": ".",
-      "fileScopes": ["docs/changes/map-underground-view", "frontend/src/views/tb/map", "frontend/tests/mapScenePageConfig.test.ts", "frontend/tests/mapModelAnchorEditor.test.ts", "frontend/tests/mapUndergroundWebgl.cjs", "frontend/tests/mapUnifiedPick.test.ts", "frontend/public/oilfield-demo", "frontend/scripts/export-oilfield-tiles.cjs", "docs/ai/map-scene-page-architecture.md", "docs/ai/architecture-index.md", "docs/ai/map-model-anchor-architecture.md"],
+      "fileScopes": [
+        "docs/changes/map-underground-view",
+        "frontend/src/views/tb/map",
+        "frontend/tests/mapScenePageConfig.test.ts",
+        "frontend/tests/mapModelAnchorEditor.test.ts",
+        "frontend/tests/mapUndergroundWebgl.cjs",
+        "frontend/tests/mapUnifiedPick.test.ts",
+        "frontend/public/oilfield-demo",
+        "frontend/scripts/export-oilfield-tiles.cjs",
+        "docs/ai/map-scene-page-architecture.md",
+        "docs/ai/architecture-index.md",
+        "docs/ai/map-model-anchor-architecture.md",
+        "frontend/public/oilfield-02",
+        "frontend/public/oilfield-03",
+        "frontend/public/oilfield-expansion.json",
+        "video-platform/oilfield-demo",
+        "docs/ai/video-platform-architecture.md",
+        "video-platform/simulation/register-camera-batch.py",
+        "docs/ai/map-scene-page-architecture.md"
+      ],
       "sharedResources": [],
-      "lastUpdated": "2026-12-06"
+      "lastUpdated": "2026-12-11"
     }
   ]
 }

@@ -1111,7 +1111,8 @@
   ]);
   const oilfieldPresetView = computed(() => {
     const wells = [...getKnownOilfieldWells(oilfieldPresetDevices.value)];
-    return activeDashboardAssetId.value ? (wells.length === 1 ? wells[0] : null) : wells.length === 2 ? 'all' : null;
+    if (activeDashboardAssetId.value && wells.length === 1) return wells[0];
+    return wells.length > 1 ? 'all' : null;
   });
   const activeDashboardAssetName = computed(
     () => dashboardAssets.value.find(({ value }) => value === activeDashboardAssetId.value)?.label || '所选资产',

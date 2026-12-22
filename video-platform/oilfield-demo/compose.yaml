@@ -1,0 +1,56 @@
+name: oilfield-demo
+
+x-rtsp-camera: &rtsp-camera
+  image: jrottenberg/ffmpeg:6.1-alpine
+  restart: on-failure
+  networks: [video-iot]
+  entrypoint: ["/bin/sh", "-ec"]
+  command:
+    - >-
+      exec ffmpeg -hide_banner -loglevel error -nostdin -re -stream_loop -1
+      -i /clip.mp4 -map 0:v:0 -c:v copy -an
+      -f rtsp -rtsp_transport tcp "rtsp://mediamtx:8554/$$STREAM_ID"
+  healthcheck:
+    test:
+      - CMD-SHELL
+      - >-
+        ffprobe -v error -rtsp_transport tcp -timeout 4000000 -select_streams v:0
+        -show_entries stream=codec_name -of csv=p=0 "rtsp://mediamtx:8554/$$STREAM_ID" | grep -qx h264
+    interval: 5s
+    timeout: 8s
+    retries: 5
+    start_period: 5s
+
+services:
+  gateway:
+    build: .
+    environment:
+      OILFIELD_TB_MQTT_HOST: ${OILFIELD_TB_MQTT_HOST:-host.docker.internal}
+      OILFIELD_TB_MQTT_PORT: ${OILFIELD_TB_MQTT_PORT:-1883}
+    tmpfs:
+      - /run/oilfield:mode=0700,uid=10001,gid=10001
+    healthcheck:
+      test: ["CMD", "python", "/app/simulator.py", "--health"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+    networks: [video-iot]
+
+  camera-02:
+    <<: *rtsp-camera
+    environment:
+      STREAM_ID: oilfield-02-camera-01
+    volumes:
+      - ./clips/oilfield-02-camera-01.mp4:/clip.mp4:ro
+
+  camera-03:
+    <<: *rtsp-camera
+    environment:
+      STREAM_ID: oilfield-03-camera-01
+    volumes:
+      - ./clips/oilfield-03-camera-01.mp4:/clip.mp4:ro
+
+networks:
+  video-iot:
+    external: true
+    name: video-iot-net

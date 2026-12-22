@@ -13,7 +13,10 @@ class BatchError(Exception):
 
 
 def source_spec(number):
-    stream = f'virtual-oilwell-cam-{number:03}'
+    return stream_spec(f'virtual-oilwell-cam-{number:03}')
+
+
+def stream_spec(stream):
     return dict(type='default', app='live', stream=stream,
                 srcUrl=f'rtsp://mediamtx:8554/{stream}', relatesMediaServerId='polaris',
                 timeout=15, rtspType='0', enable=True, enableAudio=True,
@@ -30,8 +33,10 @@ def main():
     parser.add_argument('action', choices=['register', 'check', 'start'])
     parser.add_argument('--first', type=int, default=2)
     parser.add_argument('--last', type=int, default=20)
+    parser.add_argument('--oilfield-expansion', action='store_true',
+                        help='Only operate on the two dedicated oilfield demonstration sources.')
     args = parser.parse_args()
-    if not 2 <= args.first <= args.last <= 20:
+    if not args.oilfield_expansion and not 2 <= args.first <= args.last <= 20:
         raise BatchError('Only the approved source range 002-020 is allowed')
     base = 'http://polaris-nginx:8080'
     token = None
@@ -58,8 +63,11 @@ def main():
     token = login.get('accessToken') if isinstance(login, dict) else None
     if not token:
         raise BatchError('WVP did not grant an access token')
-    for number in range(args.first, args.last + 1):
-        expected = source_spec(number)
+    specs = (
+        [stream_spec(f'oilfield-{field}-camera-01') for field in ('02', '03')] if args.oilfield_expansion else
+        [source_spec(number) for number in range(args.first, args.last + 1)]
+    )
+    for expected in specs:
         identity = {key: expected[key] for key in ('app', 'stream')}
         current = api('/api/proxy/one', identity)
         created = False

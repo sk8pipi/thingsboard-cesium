@@ -408,7 +408,7 @@
     }
     if (undergroundPositions.length) undergroundBounds.push(Cesium.BoundingSphere.fromPoints(undergroundPositions));
     const surfacePointBounds = surfacePositions.length ? Cesium.BoundingSphere.fromPoints(surfacePositions) : undefined;
-    let oilfieldTileset: Cesium.Cesium3DTileset | undefined;
+    const oilfieldTilesets: Cesium.Cesium3DTileset[] = [];
     for (const [tileset, id] of tilesetModelIds) {
       const model = modelRuntimes.get(id)?.model;
       if (!model) continue;
@@ -419,10 +419,10 @@
         const brightness = props.undergroundView?.brightness ?? DEFAULT_UNDERGROUND_BRIGHTNESS;
         if (tileset.lightColor?.x !== brightness)
           tileset.lightColor = new Cesium.Cartesian3(brightness, brightness, brightness);
-        if (model.id === 'oilfield-demo-underground') {
+        if (Array.isArray(tileset.extras?.oilfieldBoreAxes)) {
           const style = active && props.undergroundPicking ? undergroundPickStyle : undefined;
           if (tileset.style !== style) tileset.style = style;
-          if (tileset.show && modelRuntimes.get(id)?.status === 'ready') oilfieldTileset = tileset;
+          if (tileset.show && modelRuntimes.get(id)?.status === 'ready') oilfieldTilesets.push(tileset);
         }
       }
       if (underground && tileset.show && modelRuntimes.get(id)?.status === 'ready') {
@@ -474,7 +474,7 @@
         ? null
         : [props.undergroundFocusAssetId, undergroundPositions.length > 0, Boolean(surfacePointBounds)],
     ]);
-    undergroundScene?.updateOilfieldAxes(oilfieldTileset, Boolean(props.undergroundPicking));
+    undergroundScene?.updateOilfieldAxes(oilfieldTilesets, Boolean(props.undergroundPicking));
     undergroundScene?.update(
       active,
       props.undergroundView?.opacity ?? 0.25,
@@ -953,6 +953,24 @@
     const positions = pointEntities
       .map((entity) => entity.position?.getValue(viewer!.clock.currentTime))
       .filter((position): position is Cesium.Cartesian3 => Boolean(position));
+    const hasMultipleOilfields =
+      sceneModelTilesets.filter((tileset) => {
+        const modelId = tilesetModelIds.get(tileset);
+        const runtime = modelId ? modelRuntimes.get(modelId) : undefined;
+        return (
+          runtime?.status === 'ready' &&
+          runtime.model.visible !== false &&
+          runtime.model.layer === 'underground' &&
+          Array.isArray(tileset.extras?.oilfieldBoreAxes)
+        );
+      }).length > 1;
+    const surface = sceneModelTilesets.filter((tileset) => tileset.show);
+    if (hasMultipleOilfields && surface.length) {
+      const bounds = surface.map((item) => item.boundingSphere);
+      if (positions.length) bounds.push(Cesium.BoundingSphere.fromPoints(positions));
+      viewer.camera.flyToBoundingSphere(Cesium.BoundingSphere.fromBoundingSpheres(bounds), { duration: 1.2 });
+      return;
+    }
     if (positions.length) {
       const bounds = Cesium.BoundingSphere.fromPoints(positions);
       viewer.camera.flyToBoundingSphere(bounds, {
@@ -962,7 +980,6 @@
       return;
     }
 
-    const surface = sceneModelTilesets.filter((tileset) => tileset.show);
     if (surface.length) {
       viewer.camera.flyToBoundingSphere(
         Cesium.BoundingSphere.fromBoundingSpheres(surface.map((item) => item.boundingSphere)),

@@ -328,11 +328,12 @@ async function checkOilfield(Component, Vue, C, importScene) {
     apply(scene);
     const surfaceId = 'oilfield-demo-surface';
     const undergroundId = 'oilfield-demo-underground';
-    function find(layer) {
+    function find(layer, field = 'oilfield-demo') {
       const primitives = viewer.scene.primitives;
       for (let i = 0; i < primitives.length; i++) {
         const item = primitives.get(i);
-        if (item instanceof C.Cesium3DTileset && item.resource.url.endsWith('/' + layer + '/tileset.json')) return item;
+        if (item instanceof C.Cesium3DTileset && item.resource.url.endsWith(`/${field}/${layer}/tileset.json`))
+          return item;
       }
     }
     const landed = C.Cartesian3.fromDegrees(
@@ -578,6 +579,70 @@ async function checkOilfield(Component, Vue, C, importScene) {
       picked?.modelAnchor?.modelId === surfaceId,
       '设备表面未生成模型锚点 ' + (pickError || JSON.stringify(picked)),
     );
+    const expansion = await fetch('/vue/oilfield-expansion.json');
+    check(expansion.ok, '油田追加配置可下载');
+    const expandedScene = importScene(await expansion.text(), scene);
+    state.mode = 'default';
+    apply(expandedScene);
+    await until(
+      () => expandedScene.models.length === 6 && expandedScene.models.every(({ id }) => status[id] === 'ready'),
+      '六份油田资源可加载',
+    );
+    check(find('surface') === surface && find('underground') === underground, '追加时保留原油田模型实例');
+    check(find('surface', 'oilfield-02').show && find('surface', 'oilfield-03').show, '地表显示新增油田');
+    const flyToBounds = viewer.camera.flyToBoundingSphere;
+    let overviewBounds;
+    viewer.camera.flyToBoundingSphere = (bounds) => (overviewBounds = bounds);
+    try {
+      await component.value.flyToOverview();
+    } finally {
+      viewer.camera.flyToBoundingSphere = flyToBounds;
+    }
+    check(
+      [surface, find('surface', 'oilfield-02'), find('surface', 'oilfield-03')].every(
+        ({ boundingSphere }) =>
+          overviewBounds &&
+          C.Cartesian3.distance(overviewBounds.center, boundingSphere.center) <= overviewBounds.radius,
+      ),
+      '有既存地表点位时总览仍覆盖三套模型',
+    );
+    state.underground = true;
+    await until(() => boreAxes.show && boreAxes.entities.values.length === 6, '地下显示六口井的轨迹');
+    check(
+      boreAxes.entities.values
+        .map(({ name }) => name)
+        .sort()
+        .join(',') ===
+        ['INJ-01', 'INJ-02', 'INJ-03', 'PROD-01', 'PROD-02', 'PROD-03'].map((name) => name + ' 井轨迹').join(','),
+      '井轨迹编号与新增设备一致',
+    );
+    state.undergroundPicking = true;
+    state.mode = 'pickPoint';
+    await Vue.nextTick();
+    check(!boreAxes.show, '六口井轨迹在选点时隐藏');
+    for (const number of ['02', '03']) {
+      const field = 'oilfield-' + number;
+      const tileset = find('underground', field);
+      const axis = tileset.extras.oilfieldBoreAxes.find(({ well }) => well === 'INJ-' + number);
+      const stations = C.Cartesian3.unpackArray(axis.positions);
+      const point = C.Cartesian3.lerp(stations[5], stations[6], 0.75, new C.Cartesian3());
+      viewer.camera.lookAt(point, new C.HeadingPitchRange(-0.6, -0.4, 20));
+      viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
+      await until(() => tileset.totalMemoryUsageInBytes > 0 && tileset.tilesLoaded, field + ' 地下模型近景加载');
+      check(tileset.show, field + ' 的地下模型可见');
+      const features = Array.from({ length: tileset.root.content.featuresLength }, (_, i) =>
+        tileset.root.content.getFeature(i),
+      );
+      const guides = features.filter((feature) => ['cement', 'formation'].includes(feature.getProperty('partKind')));
+      await until(() => guides.length === 9 && guides.every((feature) => !feature.show), field + ' 水泥环和储层暂隐');
+      const pixel = C.SceneTransforms.worldToWindowCoordinates(viewer.scene, point);
+      await until(() => viewer.scene.pick(pixel, 1, 1)?.getProperty?.('partKind') === 'casing', field + ' 套管可命中');
+      picked = undefined;
+      pickError = undefined;
+      click(pixel);
+      await until(() => picked || pickError, field + ' 地下选点回调');
+      check(picked?.modelAnchor?.modelId === field + '-underground', field + ' 点位归属到对应模型');
+    }
     apply({ globeOnly: true, models: [] });
     await Vue.nextTick();
     check(!find('surface') && !find('underground'), '撤销预览清除导入的模型');
@@ -682,8 +747,9 @@ async function buildFixture() {
         await (${checkPageSettings.toString()})(Panel,Vue,createDefaultMapTemplateState());
         await (${checkDashboardLayer.toString()})(Layer,Vue,resolveMapDashboardCanvas,createDefaultMapTemplateState());
         await (${checkMap.toString()})(Component,Vue,C);
-        await (${checkOilfield.toString()})(Component,Vue,C,json => importPageDraft(readPageDocument(json),
-          ['globe','resources','underground'],createDefaultMapTemplateState()).scene);
+        await (${checkOilfield.toString()})(Component,Vue,C,(json, base) => importPageDraft(readPageDocument(json),
+          base ? ['resources'] : ['globe','resources','underground'],
+          base ? {...createDefaultMapTemplateState(), scene: base} : createDefaultMapTemplateState()).scene);
       };`,
       resolveDir: frontend,
     },
@@ -760,7 +826,7 @@ async function buildFixture() {
 
 function serveFixture(bundle) {
   const base = path.join(frontend, 'node_modules/cesium/Build/Cesium');
-  const oilfield = path.join(frontend, 'public/oilfield-demo');
+  const publicDir = path.join(frontend, 'public');
   return http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost').pathname;
     if (url === '/') {
@@ -793,8 +859,8 @@ function serveFixture(bundle) {
         ),
       );
     }
-    const prefix = url.startsWith('/vue/oilfield-demo/') ? '/vue/oilfield-demo' : '/cesium';
-    const root = prefix === '/cesium' ? base : oilfield;
+    const prefix = url.startsWith('/vue/') ? '/vue' : '/cesium';
+    const root = prefix === '/cesium' ? base : publicDir;
     const file = path.resolve(root, '.' + decodeURIComponent(url).slice(prefix.length));
     if (
       !url.startsWith(prefix + '/') ||
@@ -846,8 +912,8 @@ function connectPipe(child) {
     });
 }
 
-function checkOilfieldGeometry() {
-  const glb = fs.readFileSync(path.join(frontend, 'public/oilfield-demo/underground/underground.glb'));
+function checkOilfieldGeometry(field) {
+  const glb = fs.readFileSync(path.join(frontend, `public/${field}/underground/underground.glb`));
   const { meshes, accessors } = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)));
   const geometry = new Map(meshes.map((mesh) => [mesh.name, accessors[mesh.primitives[0].attributes.POSITION]]));
   const cement = [...geometry].filter(([name]) => name.endsWith('水泥环'));
@@ -865,7 +931,7 @@ function checkOilfieldGeometry() {
 }
 
 async function main() {
-  checkOilfieldGeometry();
+  for (const field of ['oilfield-demo', 'oilfield-02', 'oilfield-03']) checkOilfieldGeometry(field);
   const chrome = [
     process.env.CHROME_PATH,
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -918,7 +984,7 @@ async function main() {
         timeout = setTimeout(() => reject(Error('WebGL 场景验证超时')), 60000);
       }),
     ]);
-    console.log('Chrome WebGL2 通过：地上与地下模型选点、井轨迹与储层、九个井下设备、井深、地下分层及相机恢复。');
+    console.log('Chrome WebGL2 通过：新旧油田资源追加、六口井轨迹、三处地下选点及原油田点位行为。');
   } finally {
     clearTimeout(timeout);
     const exited = child.exitCode === null ? once(child, 'exit') : Promise.resolve();

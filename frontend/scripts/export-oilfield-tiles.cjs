@@ -1,13 +1,14 @@
-// 在 frontend 执行 node scripts/export-oilfield-tiles.cjs，离线重建 public/oilfield-demo 下的两份瓦片。
+// 在 frontend 执行 node scripts/export-oilfield-tiles.cjs 重建原示例，使用 --expansion 仅生成新增油田。
 const fs = require('node:fs');
 const path = require('node:path');
 const C = require('cesium');
 const V = C.Cartesian3;
 
 // 井口为 WGS84 椭球零高，测站为 [测深 m, 井斜度, 方位角]。尺寸、颜色和布置取自原 Demo 的静态几何定义。
-const wells = [
+const wellTemplates = [
   {
     id: 'INJ-01',
+    kind: 'injection',
     lon: -113,
     lat: 38.3,
     survey: [
@@ -25,6 +26,7 @@ const wells = [
   },
   {
     id: 'PROD-01',
+    kind: 'production',
     lon: -112.997,
     lat: 38.3015,
     survey: [
@@ -49,13 +51,13 @@ const casingStages = [
 ];
 // 外壳按演示尺度放大。相同测深的仪表在井轨迹两侧错开，方便分别选点。
 const undergroundEquipment = {
-  'INJ-01': [
+  injection: [
     ['封隔器', 2600, 0, 62, 20, '#ab82ff'],
     ['配水器', 2800, 0, 48, 17, '#69d9ff'],
     ['井下压力计', 3000, -26, 37, 16, '#34ddb2'],
     ['井下温度计', 3000, 26, 37, 16, '#ff9864'],
   ],
-  'PROD-01': [
+  production: [
     ['电潜泵', 1500, 0, 76, 20, '#66b5ff'],
     ['动液面监测', 1200, 19, 38, 16, '#34ddb2'],
     ['井下压力计', 2700, -34, 37, 16, '#34ddb2'],
@@ -65,8 +67,6 @@ const undergroundEquipment = {
 };
 const vertexFormat = C.VertexFormat.POSITION_AND_NORMAL;
 const wellFrame = (well) => C.Transforms.eastNorthUpToFixedFrame(V.fromDegrees(well.lon, well.lat, 0));
-const rootFrame = wellFrame(wells[0]);
-const worldToRoot = C.Matrix4.inverseTransformation(rootFrame, new C.Matrix4());
 const compose = (left, right) => C.Matrix4.multiplyTransformation(left, right, new C.Matrix4());
 const alongX = C.Matrix3.fromRotationY(Math.PI / 2);
 
@@ -76,7 +76,7 @@ function cylinder(length, topRadius, bottomRadius) {
   );
 }
 
-function surfaceParts(well, add) {
+function surfaceParts(well, add, _axes, worldToRoot) {
   const toRoot = compose(worldToRoot, wellFrame(well));
   let facility;
   function part(center, geometry, color, rotation = C.Matrix3.IDENTITY) {
@@ -232,7 +232,7 @@ function surfaceParts(well, add) {
   for (facility of well.facilities) facilities[facility]();
 }
 
-function undergroundParts(well, add, axes) {
+function undergroundParts(well, add, axes, worldToRoot) {
   const frame = wellFrame(well);
   const local = new V();
   const stations = well.survey.map(([md, inc, azi], index) => {
@@ -287,7 +287,7 @@ function undergroundParts(well, add, axes) {
   });
 
   const up = C.Matrix4.multiplyByPointAsVector(frame, V.UNIT_Z, new V());
-  for (const [name, md, side, length, radius, color] of undergroundEquipment[well.id]) {
+  for (const [name, md, side, length, radius, color] of undergroundEquipment[well.kind]) {
     const index = stations.findIndex((station) => station.md >= md);
     const before = stations[index - 1];
     const after = stations[index];
@@ -308,7 +308,7 @@ function undergroundParts(well, add, axes) {
     });
   }
 
-  if (well.id === 'PROD-01') {
+  if (well.kind === 'production') {
     const bottom = stations[stations.length - 1].world;
     const rotation = C.Matrix4.getMatrix3(frame, new C.Matrix3());
     const placement = compose(worldToRoot, C.Matrix4.fromRotationTranslation(rotation, bottom));
@@ -331,7 +331,9 @@ function extent(values) {
   return { min, max };
 }
 
-function generate(layer, build) {
+function generate(wells, layer, build) {
+  const rootFrame = wellFrame(wells[0]);
+  const worldToRoot = C.Matrix4.inverseTransformation(rootFrame, new C.Matrix4());
   const groups = new Map();
   const features = new Map();
   const axes = [];
@@ -360,6 +362,7 @@ function generate(layer, build) {
         for (const index of geometry.indices) part.indices.push(offset + index);
       },
       axes,
+      worldToRoot,
     );
   const gltf = {
     asset: { version: '2.0', generator: 'Oilfield demo exporter' },
@@ -516,12 +519,97 @@ function generate(layer, build) {
     },
   };
   if (axes.length) tileset.extras = { oilfieldBoreAxes: axes };
-  const dir = path.join(__dirname, '../public/oilfield-demo', layer);
+  return { glb, tileset, triangles, partCount: groups.size };
+}
+
+const publicDir = path.resolve(__dirname, '../public');
+const layers = [
+  ['surface', surfaceParts],
+  ['underground', undergroundParts],
+];
+
+function save(fieldId, layer, { glb, tileset, triangles, partCount }) {
+  const dir = path.join(publicDir, fieldId, layer);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, layer + '.glb'), glb);
   fs.writeFileSync(path.join(dir, 'tileset.json'), JSON.stringify(tileset, null, 2) + '\n');
-  console.log(layer, groups.size + ' 个部件', triangles + ' 个三角形', glb.length + ' 字节');
+  console.log(fieldId, layer, partCount + ' 个部件', triangles + ' 个三角形', glb.length + ' 字节');
 }
 
-generate('surface', surfaceParts);
-generate('underground', undergroundParts);
+function shiftedWells(number, east, north) {
+  const frame = wellFrame(wellTemplates[0]);
+  return wellTemplates.map((well) => {
+    const shift = C.Matrix4.multiplyByPointAsVector(frame, new V(east, north, 0), new V());
+    const world = V.add(V.fromDegrees(well.lon, well.lat), shift, new V());
+    const position = C.Cartographic.fromCartesian(world);
+    return {
+      ...well,
+      id: well.id.replace(/01$/, number),
+      lon: C.Math.toDegrees(position.longitude),
+      lat: C.Math.toDegrees(position.latitude),
+    };
+  });
+}
+
+// 使用同一局部东、北、天坐标系比较整个地下瓦片的包围盒。井轨迹、管柱及储层均处于盒内。
+function fieldBounds(tileset, worldToReference) {
+  const tileToReference = compose(worldToReference, C.Matrix4.fromArray(tileset.root.transform));
+  const [cx, cy, cz, dx, , , , dy, , , , dz] = tileset.root.boundingVolume.box;
+  const vertices = [];
+  for (const x of [-dx, dx]) {
+    for (const y of [-dy, dy]) {
+      for (const z of [-dz, dz]) {
+        const point = C.Matrix4.multiplyByPoint(tileToReference, new V(cx + x, cy + y, cz + z), new V());
+        vertices.push(point.x, point.y, point.z);
+      }
+    }
+  }
+  return extent(vertices);
+}
+
+function generateExpansion() {
+  const fields = [
+    { id: 'oilfield-02', name: '二号油田', wells: shiftedWells('02', 2150, 4250) },
+    { id: 'oilfield-03', name: '三号油田', wells: shiftedWells('03', 4950, 0) },
+  ];
+  const assets = fields.flatMap(({ id, name, wells }) =>
+    layers.map(([layer, build]) => ({ id, name, layer, result: generate(wells, layer, build) })),
+  );
+  const original = JSON.parse(fs.readFileSync(path.join(publicDir, 'oilfield-demo/underground/tileset.json'), 'utf8'));
+  const worldToReference = C.Matrix4.inverseTransformation(wellFrame(wellTemplates[0]), new C.Matrix4());
+  const bounds = [
+    original,
+    ...assets.filter(({ layer }) => layer === 'underground').map(({ result }) => result.tileset),
+  ].map((tileset) => fieldBounds(tileset, worldToReference));
+  for (let i = 0; i < bounds.length; i++) {
+    for (let j = i + 1; j < bounds.length; j++) {
+      const a = bounds[i];
+      const b = bounds[j];
+      if (!a.min.some((min, axis) => min > b.max[axis] || b.min[axis] > a.max[axis])) {
+        throw new Error(`油田 ${i + 1} 和 ${j + 1} 的地下包围盒重叠`);
+      }
+    }
+  }
+  for (const { id, layer, result } of assets) save(id, layer, result);
+  const models = assets.map(({ id, name, layer }) => ({
+    id: `${id}-${layer}`,
+    name: `${name}${layer === 'surface' ? '地上设备' : '地下井身'}`,
+    type: '3d-tiles',
+    source: 'url',
+    url: `./${id}/${layer}/tileset.json`,
+    positioning: 'tileset',
+    layer,
+  }));
+  const configuration = {
+    format: 'thingsboard-cesium-page',
+    version: 1,
+    resources: { mode: 'add', globeOnly: false, models },
+  };
+  fs.writeFileSync(path.join(publicDir, 'oilfield-expansion.json'), JSON.stringify(configuration, null, 2) + '\n');
+}
+
+const args = process.argv.slice(2);
+if (args.length === 1 && args[0] === '--expansion') generateExpansion();
+else if (args.length === 0) {
+  for (const [layer, build] of layers) save('oilfield-demo', layer, generate(wellTemplates, layer, build));
+} else throw new Error('用法：node scripts/export-oilfield-tiles.cjs [--expansion]');

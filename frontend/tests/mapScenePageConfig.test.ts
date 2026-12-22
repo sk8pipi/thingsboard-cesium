@@ -117,6 +117,22 @@ assert.equal(oilfield.scene.models.length, 2);
 assert.equal(oilfield.scene.underground?.enabled, true);
 assert.equal(oilfield.scene.underground?.brightness, 1.6);
 assert.equal(oilfield.scene.underground?.wells.length, 0);
+const oilfieldExpansion = readPageDocument(
+  fs.readFileSync(new URL('../public/oilfield-expansion.json', import.meta.url), 'utf8'),
+);
+const expandedOilfield = importPageDraft(oilfieldExpansion, ['resources'], oilfield);
+assert.deepEqual(expandedOilfield.scene.models.slice(0, 2), oilfield.scene.models);
+assert.deepEqual(expandedOilfield.scene.globe, oilfield.scene.globe);
+assert.deepEqual(expandedOilfield.scene.underground, oilfield.scene.underground);
+assert.deepEqual(
+  expandedOilfield.scene.models.slice(2).map(({ id }) => id),
+  ['oilfield-02-surface', 'oilfield-02-underground', 'oilfield-03-surface', 'oilfield-03-underground'],
+);
+assert.doesNotThrow(() =>
+  assertNoRemovedModelBindings(oilfield.scene.models, expandedOilfield.scene.models, [
+    { entityId: 'existing', modelAnchor: { modelId: 'oilfield-demo-underground' } } as MapPoint,
+  ]),
+);
 assert.equal(importPageDraft(example, ['resources'], old).scene.globe, undefined);
 assert.deepEqual(normalizeMapTemplateState({ ...old, scene: oilfield.scene }).scene.globe, oilfield.scene.globe);
 const invalidGlobe = parseDocument({ globe: { preset: 'unknown-tile-source' }, underground: view });
@@ -192,4 +208,22 @@ assert.deepEqual(
 );
 assert.equal(buildOilfieldDashboardPreset('INJ-01', demoDevices).widgets.length, 1);
 assert.equal(buildOilfieldDashboardPreset('INJ-01', [...demoDevices, demoDevices[0]]).widgets.length, 0);
+const newOilfieldDevices = [
+  { deviceId: 'inj-new', deviceName: 'INJ-02 · 井口压力变送器' },
+  { deviceId: 'prod-new', deviceName: 'PROD-02 · 井口压力变送器' },
+];
+const newOilfieldPreset = buildOilfieldDashboardPreset('PROD-02', [...demoDevices, ...newOilfieldDevices]);
+assert.equal(newOilfieldPreset.widgets.length, 1);
+assert.deepEqual(newOilfieldPreset.widgets[0].config.datasources?.[0]?.keys, ['tubingPressure']);
+assert.equal(newOilfieldPreset.widgets[0].config.datasources?.[0]?.entityId, 'prod-new');
+const expandedPreset = buildOilfieldDashboardPreset('all', [...demoDevices, ...newOilfieldDevices]);
+assert.deepEqual(
+  expandedPreset.widgets.map(({ placement: { x, y } }) => [x, y]),
+  [
+    [0, 0],
+    [9, 0],
+    [0, 9],
+    [9, 9],
+  ],
+);
 console.log('页面配置、绑定保护、仪表盘视图、油田预设与组件编译通过');
